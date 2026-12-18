@@ -21,6 +21,7 @@ import com.booru.app.data.BooruCacheManager
 import com.booru.app.data.BooruPreferences
 import com.booru.app.data.CustomBooruSource
 import com.booru.app.data.ImageQuality
+import com.booru.app.data.RecommendationRanker
 import com.booru.app.data.TagCategory
 import com.booru.app.data.TagClassifier
 import com.booru.app.data.TagTranslationMode
@@ -173,6 +174,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var customSources by mutableStateOf<List<CustomBooruSource>>(emptyList()); private set
     var selectedContentTypes by mutableStateOf<Set<ContentType>>(emptySet()); private set
     var recommendationTags by mutableStateOf<List<String>>(emptyList()); private set
+    private var recommendationScoreMap: Map<String, Float> = emptyMap()
     private var recordedRecTagsMap: Map<String, Float> = emptyMap()
     private val viewedForRecommendations = HashSet<String>()
     private val notInterestedKeys = HashSet<String>()
@@ -315,9 +317,11 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             sortOrder = readPref(prefs.sortOrder, SortOrder.NEWEST)
             selectedContentTypes = readPref(prefs.contentTypes, emptySet())
             tagBlacklist = initialBlacklist
-            recommendationTags = withContext(Dispatchers.Default) {
-                computeRecommendationTags(favoritesList, tagBlacklist, recordedRecTagsMap)
+            val initialScores = withContext(Dispatchers.Default) {
+                computeRecommendationScores(favoritesList, tagBlacklist, recordedRecTagsMap)
             }
+            recommendationScoreMap = initialScores
+            recommendationTags = computeRecommendationTags(initialScores)
             recommendationRatio = readPref(prefs.recommendationRatio, 0.5f)
             biometricLockEnabled = readPref(prefs.biometricLockEnabled, biometricLockEnabled)
             biometricLockTimeoutMin = readPref(prefs.biometricLockTimeoutMin, biometricLockTimeoutMin)
@@ -837,17 +841,27 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val recorded = recordedRecTagsMap
         recommendationJob?.cancel()
         recommendationJob = viewModelScope.launch {
-            recommendationTags = withContext(Dispatchers.Default) {
-                computeRecommendationTags(favorites, blacklist, recorded)
+            val (scores, tags) = withContext(Dispatchers.Default) {
+                val computed = computeRecommendationScores(favorites, blacklist, recorded)
+                computed to computeRecommendationTags(computed)
             }
+            recommendationScoreMap = scores
+            recommendationTags = tags
         }
     }
 
-    private fun computeRecommendationTags(
+    private fun computeRecommendationTags(scores: Map<String, Float>): List<String> =
+        scores.entries
+            .filter { it.value > 0f }
+            .sortedByDescending { it.value }
+            .take(60)
+            .map { it.key }
+
+    private fun computeRecommendationScores(
         favorites: List<RemoteMedia>,
         blacklist: List<String>,
         recorded: Map<String, Float>
-    ): List<String> {
+    ): Map<String, Float> {
         val blocked = blacklist.mapTo(HashSet()) { it.lowercase() }
         val favoriteWeights = HashMap<String, Float>()
         val docFreq = HashMap<String, Int>()
@@ -903,11 +917,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         if (behaviorMax != null) {
             for ((tag, w) in behaviorWeights) combined[tag] = (combined[tag] ?: 0f) + w / behaviorMax * (1f - favoriteShare)
         }
-        return combined.entries
-            .filter { it.value > 0f }
-            .sortedByDescending { it.value }
-            .take(60)
-            .map { it.key }
+        return combined
     }
 
     fun selectSource(newSource: String) {
@@ -986,7 +996,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val disabledSourceKeys: Set<String>,
         val recExclude: Set<String> = emptySet(),
         val allowFurry: Boolean = false,
-        val recRatio: Float = 0.5f
+        val recRatio: Float = 0.5f,
+        val recScores: Map<String, Float> = emptyMap()
     )
 
     private data class FeedBatch(
@@ -1009,7 +1020,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         customSources = customSources,
         disabledSourceKeys = disabledSources,
         allowFurry = tags.split(Regex("[\\s,]+")).any { !it.startsWith("-") && com.booru.app.data.FurryFilter.isFurryTag(it) },
-        recRatio = recommendationRatio
+        recRatio = recommendationRatio,
+        recScores = recommendationScoreMap
     )
 
     private val recTagPages = HashMap<String, Int>()
@@ -1108,9 +1120,15 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             r.getOrNull()?.items.orEmpty().filter { accepts(it) && it.mediaKey !in recExclude && it.contentKey !in recExclude }
         }
         val blended = withContext(Dispatchers.Default) {
+            val (rankedGen, rankedTagLists) = if (sortOrder != SortOrder.RANDOM) {
+                RecommendationRanker.rank(genList, recScores, RecommendationRanker.RankingProfile.DISCOVERY_STREAM) to
+                    tagLists.map { RecommendationRanker.rank(it, recScores, RecommendationRanker.RankingProfile.INTEREST_STREAM) }
+            } else {
+                genList to tagLists
+            }
             blendRecommendationFeed(
-                genList,
-                tagLists,
+                rankedGen,
+                rankedTagLists,
                 recRatio,
                 existingKeys,
                 maxPerTag = (REC_MAX_PER_TAG * (0.5f + recommendationRatio)).toInt().coerceIn(3, REC_TAG_PAGE_LIMIT)
@@ -1950,16 +1968,23 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
 
     var disabledSources by mutableStateOf<Set<String>>(emptySet()); private set
 
+    private fun sourceKeyFor(source: String): String? =
+        BUILT_IN_SOURCE_KEYS[source] ?: customSources.find { it.id == source || it.key == source }?.id
+
     val toggleableSources: List<String>
-        get() = BooruRepository.AVAILABLE_SOURCES.filter { it in BUILT_IN_SOURCE_KEYS }
+        get() = BooruRepository.AVAILABLE_SOURCES.filter { it in BUILT_IN_SOURCE_KEYS } +
+            customSources.filter { it.enabled && it.isHttps }.map { it.id }
 
     fun isSourceEnabled(source: String): Boolean =
-        BUILT_IN_SOURCE_KEYS[source]?.let { it !in disabledSources } ?: true
+        sourceKeyFor(source)?.let { it !in disabledSources } ?: true
 
     fun setSourceEnabled(source: String, enabled: Boolean) {
-        val key = BUILT_IN_SOURCE_KEYS[source] ?: return
+        val key = sourceKeyFor(source) ?: return
         val updated = if (enabled) disabledSources - key else disabledSources + key
-        if (updated.size >= BUILT_IN_SOURCE_KEYS.size) return
+        val remainingEnabled = toggleableSources.count { src ->
+            sourceKeyFor(src)?.let { it !in updated } ?: true
+        }
+        if (remainingEnabled <= 0) return
         disabledSources = updated
         viewModelScope.launch { prefs.setDisabledSources(updated) }
         if (!enabled && this.source == source) {
@@ -2023,8 +2048,14 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val updated = customSources.filterNot { it.id == sourceId }
         customSources = updated
         cachedCredentials = null
+        val cleanedDisabled = if (sourceId in disabledSources) {
+            (disabledSources - sourceId).also { disabledSources = it }
+        } else {
+            null
+        }
         viewModelScope.launch {
             prefs.saveCustomSources(updated)
+            if (cleanedDisabled != null) prefs.setDisabledSources(cleanedDisabled)
             credentialWriteMutex.withLock {
                 withContext(Dispatchers.IO) { runCatching { secureStorage.removeCustomCredentials(sourceId) } }
             }

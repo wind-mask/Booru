@@ -141,7 +141,7 @@ fun SettingsScreen(
                     ChoiceGrid(count = toggleableSources.size) { index, corners, modifier ->
                         val src = toggleableSources[index]
                         ChoiceGridTile(
-                            title = BooruRepository.getSourceDisplayName(src),
+                            title = BooruRepository.getSourceDisplayName(src, vm.customSources),
                             supporting = null,
                             selected = vm.isSourceEnabled(src),
                             corners = corners,

@@ -219,37 +219,16 @@ class BooruRepository(
         val ratingless = source == SOURCE_REALBOORU
         val effectiveSafe = safeMode && !ratingless
         val effectiveExcludeSafe = excludeSafe && !ratingless
-        val customMatch = customSources.find { it.id == source || it.key == source }
         val wantsOnlyVideos = contentTypes.contains(ContentType.VIDEOS) && !contentTypes.contains(ContentType.PHOTOS) && !contentTypes.contains(ContentType.GIFS)
-        val allTargets = when {
-            customMatch != null -> if (!customMatch.enabled) emptyList() else listOf(customMatch.id)
-            source == SOURCE_SAFEBOORU -> if (effectiveExcludeSafe || wantsOnlyVideos) emptyList() else listOf("safebooru")
-            source == SOURCE_YANDE     -> if (wantsOnlyVideos) emptyList() else listOf("yande")
-            source == SOURCE_RULE34    -> listOf("rule34")
-            source == SOURCE_GELBOORU  -> listOf("gelbooru")
-            source == SOURCE_REALBOORU -> listOf("realbooru")
-            source == SOURCE_TBIB      -> if (wantsOnlyVideos) emptyList() else listOf("tbib")
-            source == SOURCE_KONACHAN  -> if (wantsOnlyVideos) emptyList() else listOf("konachan")
-            else -> {
-                val all = if (wantsOnlyVideos) {
-                    listOf("rule34", "gelbooru", "realbooru")
-                } else if (effectiveExcludeSafe) {
-                    listOf("rule34", "gelbooru", "realbooru", "tbib", "yande", "konachan")
-                } else {
-                    listOf("rule34", "gelbooru", "realbooru", "tbib", "yande", "konachan", "safebooru")
-                }
-                if (effectiveSafe) all - "realbooru" else all
-            }
-        }
-        val keyless = buildSet {
-            if (allTargets.size > 1) {
-                if (credentials.rule34ApiKey.isBlank() || credentials.rule34UserId.isBlank()) add("rule34")
-                if (credentials.gelbooruApiKey.isBlank() || credentials.gelbooruUserId.isBlank()) add("gelbooru")
-            }
-        }
-        val blocked = if (allTargets.size > 1) allTargets.filterTo(HashSet()) { isBlocked(it) } else emptySet()
-        val targets = allTargets.filterNot { it in excludeSources || it in keyless || it in blocked }
-            .ifEmpty { allTargets.filterNot { it in excludeSources || it in blocked } }
+        val (targets, blocked) = resolveTargetKeys(
+            source = source,
+            effectiveExcludeSafe = effectiveExcludeSafe,
+            effectiveSafe = effectiveSafe,
+            wantsOnlyVideos = wantsOnlyVideos,
+            customSources = customSources,
+            credentials = credentials,
+            excludeSources = excludeSources
+        )
 
         if (targets.isEmpty()) {
             blocked.firstOrNull()?.let { throw BooruBlockedException(it, "${getSourceDisplayName(it, customSources)} blocked the request") }
@@ -541,6 +520,52 @@ class BooruRepository(
             .joinToString(" ")
     }
 
+    internal fun resolveTargetKeys(
+        source: String,
+        effectiveExcludeSafe: Boolean,
+        effectiveSafe: Boolean,
+        wantsOnlyVideos: Boolean,
+        customSources: List<CustomBooruSource>,
+        credentials: BooruCredentials,
+        excludeSources: Set<String>
+    ): Pair<List<String>, Set<String>> {
+        val customMatch = customSources.find { it.id == source || it.key == source }
+        val allTargets = when {
+            customMatch != null -> if (!customMatch.enabled) emptyList() else listOf(customMatch.id)
+            source == SOURCE_SAFEBOORU -> if (effectiveExcludeSafe || wantsOnlyVideos) emptyList() else listOf("safebooru")
+            source == SOURCE_YANDE     -> if (wantsOnlyVideos) emptyList() else listOf("yande")
+            source == SOURCE_RULE34    -> listOf("rule34")
+            source == SOURCE_GELBOORU  -> listOf("gelbooru")
+            source == SOURCE_REALBOORU -> listOf("realbooru")
+            source == SOURCE_TBIB      -> if (wantsOnlyVideos) emptyList() else listOf("tbib")
+            source == SOURCE_KONACHAN  -> if (wantsOnlyVideos) emptyList() else listOf("konachan")
+            else -> {
+                val builtIn = if (wantsOnlyVideos) {
+                    listOf("rule34", "gelbooru", "realbooru")
+                } else if (effectiveExcludeSafe) {
+                    listOf("rule34", "gelbooru", "realbooru", "tbib", "yande", "konachan")
+                } else {
+                    listOf("rule34", "gelbooru", "realbooru", "tbib", "yande", "konachan", "safebooru")
+                }.let { if (effectiveSafe) it - "realbooru" else it }
+                val enabledCustom = customSources
+                    .filter { it.enabled && it.isHttps }
+                    .filter { !wantsOnlyVideos || it.engine != BooruEngine.MOEBOORU }
+                    .map { it.id }
+                builtIn + enabledCustom
+            }
+        }
+        val keyless = buildSet {
+            if (allTargets.size > 1) {
+                if (credentials.rule34ApiKey.isBlank() || credentials.rule34UserId.isBlank()) add("rule34")
+                if (credentials.gelbooruApiKey.isBlank() || credentials.gelbooruUserId.isBlank()) add("gelbooru")
+            }
+        }
+        val blocked = if (allTargets.size > 1) allTargets.filterTo(HashSet()) { isBlocked(it) } else emptySet()
+        val targets = allTargets.filterNot { it in excludeSources || it in keyless || it in blocked }
+            .ifEmpty { allTargets.filterNot { it in excludeSources || it in blocked } }
+        return targets to blocked
+    }
+
     internal fun buildTagQuery(
         userTags: String,
         safe: Boolean,
@@ -551,7 +576,8 @@ class BooruRepository(
         customSources: List<CustomBooruSource> = emptyList(),
         contentTypes: Set<ContentType> = emptySet(),
         popular: Boolean = false,
-        excludeTags: Collection<String> = emptyList()
+        excludeTags: Collection<String> = emptyList(),
+        hasCustomAuth: Boolean = false
     ): String {
         val parts = mutableListOf<String>()
         val optional = mutableListOf<String>()
@@ -744,7 +770,7 @@ class BooruRepository(
             }
         }
 
-        if (custom != null && custom.engine == BooruEngine.DANBOORU && !custom.cleanBaseUrl.contains("e621") && !custom.cleanBaseUrl.contains("e926")) {
+        if (!hasCustomAuth && custom != null && custom.engine == BooruEngine.DANBOORU && !custom.cleanBaseUrl.contains("e621") && !custom.cleanBaseUrl.contains("e926")) {
             return limitDanbooruTags(cleaned, parts + optional)
         }
 
@@ -856,18 +882,23 @@ class BooruRepository(
         popular: Boolean = false,
         excludeTags: List<String> = emptyList()
     ): List<RemoteMedia> {
-        val tagQuery = buildTagQuery(userTags, safe, excludeSafe, noAi, key, sortOrder, customSources, contentTypes, popular, excludeTags)
-
         val custom = customSources.find { it.id == key || it.key == key }
+        val customKey = if (custom != null) {
+            credentials.customCredentials[custom.id]?.first
+                ?: credentials.customCredentials[custom.key]?.first ?: ""
+        } else ""
+        val customUid = if (custom != null) {
+            credentials.customCredentials[custom.id]?.second
+                ?: credentials.customCredentials[custom.key]?.second ?: ""
+        } else ""
+        val hasCustomAuth = custom != null && customUid.isNotBlank() && customKey.isNotBlank()
+        val tagQuery = buildTagQuery(userTags, safe, excludeSafe, noAi, key, sortOrder, customSources, contentTypes, popular, excludeTags, hasCustomAuth)
+
         if (custom != null) {
             val base = custom.cleanBaseUrl
             if (!custom.isHttps) {
                 throw BooruException("Insecure HTTP connections are not allowed for custom source '${custom.name}'. Please update its URL to HTTPS in Settings.")
             }
-            val customKey = credentials.customCredentials[custom.id]?.first
-                ?: credentials.customCredentials[custom.key]?.first ?: ""
-            val customUid = credentials.customCredentials[custom.id]?.second
-                ?: credentials.customCredentials[custom.key]?.second ?: ""
             val fullUrl = when (custom.engine) {
                 BooruEngine.GELBOORU -> {
                     "$base/index.php".toHttpUrl().newBuilder().apply {
