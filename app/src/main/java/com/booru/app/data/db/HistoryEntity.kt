@@ -44,4 +44,22 @@ data class HistoryEntity(
 
         fun search(query: String) = HistoryEntity(kind = KIND_SEARCH, query = query)
     }
+
+    /** 转换为列表和全屏查看器使用的媒体模型 */
+    fun toRemoteMedia(): RemoteMedia {
+        val hasStructuredKey = mediaKey.isNotBlank() && mediaKey != url && '_' in mediaKey
+        val parsedSourceId = if (hasStructuredKey) mediaKey.substringBeforeLast('_') else ""
+        val parsedId = if (hasStructuredKey) mediaKey.substringAfterLast('_') else ""
+        return RemoteMedia(
+            url = url,
+            preview = preview.ifBlank { url },
+            sample = "",
+            tags = tags,
+            score = score,
+            source = source,
+            rating = rating,
+            id = parsedId,
+            sourceId = parsedSourceId
+        )
+    }
 }

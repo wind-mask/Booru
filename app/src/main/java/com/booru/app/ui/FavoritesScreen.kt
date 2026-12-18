@@ -332,6 +332,21 @@ fun FavoritesScreen(
                         onClick = {
                             focusManager.clearFocus()
                             keyboardController?.hide()
+                            vm.openBrowsingHistory()
+                        },
+                        shapes = IconButtonDefaults.shapes()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = browsingHistoryTitle(lang),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    FilledTonalIconButton(
+                        onClick = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
                             showLayoutSheet = true
                         },
                         shapes = IconButtonDefaults.shapes()

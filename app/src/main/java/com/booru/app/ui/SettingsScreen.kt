@@ -1325,6 +1325,15 @@ fun SettingsScreen(
                                 icon = Icons.Rounded.Insights,
                                 onClick = { showStatsScreen = true }
                             )
+
+                            SettingsDivider()
+
+                            SettingRowItem(
+                                title = browsingHistoryTitle(lang),
+                                subtitle = null,
+                                icon = Icons.Rounded.History,
+                                onClick = { vm.openBrowsingHistory() }
+                            )
                         }
 
                         Spacer(Modifier.height(20.dp))

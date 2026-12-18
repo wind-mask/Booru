@@ -2191,6 +2191,17 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     val offlineError: String? get() = com.booru.app.data.OfflineDownloader.error
     var offlineCount by mutableIntStateOf(200); private set
     var showOfflinePosts by mutableStateOf(false); private set
+    var showBrowsingHistory by mutableStateOf(false); private set
+
+    val browsingHistoryFlow = historyDao.observeViewedHistory()
+
+    fun openBrowsingHistory() {
+        showBrowsingHistory = true
+    }
+
+    fun closeBrowsingHistory() {
+        showBrowsingHistory = false
+    }
 
     fun openOfflinePosts() {
         showOfflinePosts = true
@@ -2279,6 +2290,44 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     fun recordViewed(media: RemoteMedia) {
         if (suppressRecording || !viewedForHistory.add(media.mediaKey)) return
         recordHistory(com.booru.app.data.db.HistoryEntity.fromMedia(com.booru.app.data.db.HistoryEntity.KIND_VIEW, media))
+    }
+
+    /** 从浏览历史中移除单条记录 */
+    fun removeBrowsingHistoryItem(entry: com.booru.app.data.db.HistoryEntity) {
+        viewModelScope.launch {
+            historyMutex.withLock {
+                try {
+                    historyDao.deleteViewedEntry(entry.mediaKey, entry.url)
+                    if (entry.mediaKey.isNotBlank()) {
+                        viewedForHistory.remove(entry.mediaKey)
+                    }
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    Log.w(TAG, "History item deletion failed", e)
+                }
+            }
+        }
+    }
+
+    /** 清空全部浏览历史，保留下载和搜索记录以维持统计数据完整 */
+    fun clearBrowsingHistory(onComplete: (Boolean) -> Unit = {}) {
+        historyGeneration++
+        viewModelScope.launch {
+            val cleared = historyMutex.withLock {
+                try {
+                    historyDao.clearViewedHistory()
+                    viewedForHistory.clear()
+                    true
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (e: Exception) {
+                    Log.w(TAG, "Browsing history deletion failed", e)
+                    false
+                }
+            }
+            onComplete(cleared)
+        }
     }
 
     fun clearUsageHistory(onComplete: (Boolean) -> Unit) {

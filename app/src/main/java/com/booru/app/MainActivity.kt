@@ -81,6 +81,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.booru.app.data.Strings
 import kotlinx.coroutines.launch
 import com.booru.app.ui.BooruTheme
+import com.booru.app.ui.BrowsingHistoryScreen
 import com.booru.app.ui.ExploreScreen
 import com.booru.app.ui.FavoritesScreen
 import com.booru.app.ui.MediaDetailSheet
@@ -670,6 +671,13 @@ fun BooruApp(
                         ) {
                             OfflinePostsScreen(vm = vm, lang = lang, onClose = { vm.closeOfflinePosts() })
                         }
+                        AnimatedVisibility(
+                            visible = vm.showBrowsingHistory,
+                            enter = fadeIn(Motion.effectsDefault()) + androidx.compose.animation.slideInVertically(Motion.spatialDefault()) { it / 6 },
+                            exit = fadeOut(Motion.effectsDefault()) + androidx.compose.animation.slideOutVertically(Motion.spatialDefault()) { it / 6 }
+                        ) {
+                            BrowsingHistoryScreen(vm = vm, lang = lang, onClose = { vm.closeBrowsingHistory() })
+                        }
                         if (state != null) {
                             key(state.openId) {
                                 MediaDetailSheet(
@@ -678,7 +686,11 @@ fun BooruApp(
                                     vm = vm,
                                     onDismiss = { vm.closeFullscreen() },
                                     onLoadMore = if (state.isFromResults) { { vm.loadMore() } } else null,
-                                    onNavigateToExplore = { selectedTab = 0 }
+                                    onNavigateToExplore = {
+                                        vm.closeBrowsingHistory()
+                                        vm.closeOfflinePosts()
+                                        selectedTab = 0
+                                    }
                                 )
                             }
                         }
