@@ -978,7 +978,9 @@ fun ExploreScreen(
                                         val range = tokenRangeAt(it.text, it.selection.start)
                                         val token = it.text.substring(range.first, range.last)
                                         val core = token.trimStart('-', '~', '+')
-                                        if (core.length >= 2 && !core.contains(':')) {
+                                        val canSuggest = !core.contains(':') &&
+                                            (core.length >= 2 || (core.isNotEmpty() && TagTranslationStore.containsCjk(core)))
+                                        if (canSuggest) {
                                             vm.fetchTagSuggestions(core)
                                         } else {
                                             vm.clearTagSuggestions()
