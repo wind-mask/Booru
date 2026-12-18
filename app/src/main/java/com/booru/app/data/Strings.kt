@@ -1650,4 +1650,64 @@ object Strings {
         "로컬 사전이 삭제되었습니다",
         "تم حذف القاموس"
     )
+
+    fun layoutSettingsTitle(lang: AppLanguage) = tr(
+        lang,
+        "Layout & thumbnails",
+        "Сетка и миниатюры",
+        "レイアウトとサイズ",
+        "排布与缩略图",
+        "레이아웃 및 썸네일",
+        "التخطيط والمصغّرات"
+    )
+
+    fun layoutModeTitle(lang: AppLanguage) = tr(
+        lang,
+        "Layout mode",
+        "Режим сетки",
+        "レイアウト",
+        "排布模式",
+        "배치 방식",
+        "نمط التخطيط"
+    )
+
+    fun layoutModeLabel(mode: GridLayoutMode, lang: AppLanguage): String = when (mode) {
+        GridLayoutMode.STAGGERED -> tr(lang, "Waterfall", "Каскад", "ウォーターフォール", "瀑布流", "폭포수", "شلال")
+        GridLayoutMode.UNIFORM -> tr(lang, "Uniform grid", "Ровная сетка", "均一グリッド", "整齐网格", "균일 격자", "شبكة منتظمة")
+        GridLayoutMode.FEED -> tr(lang, "Large feed", "Крупная лента", "フィード", "大图信息流", "큰 피드", "خلاصة كبيرة")
+    }
+
+    fun layoutModeDesc(mode: GridLayoutMode, lang: AppLanguage): String = when (mode) {
+        GridLayoutMode.STAGGERED -> tr(lang, "Keep original aspect ratios", "Сохранять пропорции", "元の比率を維持", "保留原图比例不裁切", "원본 비율 유지", "الحفاظ على النسبة الأصلية")
+        GridLayoutMode.UNIFORM -> tr(lang, "Aligned 3:4 cards for quick scanning", "Ровные карточки 3:4", "整った3:4カード", "统一 3:4 比例，整齐扫图", "정돈된 3:4 카드", "بطاقات 3:4 منتظمة")
+        GridLayoutMode.FEED -> tr(lang, "Single-column large view with tags & stats", "Крупные карточки с тегами", "大きな画像とタグ情報", "单列大图，附带评分与标签", "큰 이미지와 태그 정보", "عرض عمود واحد مع الوسوم")
+    }
+
+    fun thumbnailSizeTitle(lang: AppLanguage) = tr(
+        lang,
+        "Thumbnail size",
+        "Размер миниатюр",
+        "サムネイルサイズ",
+        "缩略图大小",
+        "썸네일 크기",
+        "حجم المصغّرات"
+    )
+
+    fun thumbnailSizeLabel(columns: Int, lang: AppLanguage): String = when (columns) {
+        1 -> tr(lang, "Large", "Крупный", "大", "大图", "크게", "كبير")
+        2 -> tr(lang, "Standard", "Обычный", "標準", "标准", "보통", "قياسي")
+        3 -> tr(lang, "Medium", "Средний", "中", "中图", "중간", "متوسط")
+        4 -> tr(lang, "Small", "Мелкий", "小", "小图", "작게", "صغير")
+        else -> tr(lang, "Auto", "Авто", "自動", "自动", "자동", "تلقائي")
+    }
+
+    fun feedSingleColumnHint(lang: AppLanguage) = tr(
+        lang,
+        "Large feed always uses single-column layout",
+        "Крупная лента всегда отображается в 1 столбец",
+        "フィード表示は常に1列です",
+        "大图信息流固定为单列显示",
+        "큰 피드 모드는 1열로 고정됩니다",
+        "الخلاصة الكبيرة تستخدم عموداً واحداً دائماً"
+    )
 }

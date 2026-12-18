@@ -92,6 +92,7 @@ import com.booru.app.RemoteMedia
 import com.booru.app.SortOrder
 import com.booru.app.data.AppLanguage
 import com.booru.app.data.CustomBooruSource
+import com.booru.app.data.GridLayoutMode
 import com.booru.app.data.ImageQuality
 import com.booru.app.data.Strings
 
@@ -108,6 +109,7 @@ fun ExploreScreen(
     var localQuery by remember { mutableStateOf(TextFieldValue(vm.query, TextRange(vm.query.length))) }
     var showSourceSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var showLayoutSheet by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(vm.query) {
@@ -293,6 +295,19 @@ fun ExploreScreen(
                     animationSpec = Motion.effectsDefault(),
                     label = "filterBtnContent"
                 )
+                ConnectedBarButton(
+                    position = GroupPosition.Middle,
+                    onClick = { showLayoutSheet = true },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ) {
+                    Icon(
+                        imageVector = layoutModeIcon(vm.exploreLayoutMode),
+                        contentDescription = Strings.layoutSettingsTitle(lang),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 ConnectedBarButton(
                     position = GroupPosition.Trailing,
                     onClick = { showFilterSheet = true },
@@ -559,7 +574,10 @@ fun ExploreScreen(
                     indicator = {}
                 ) {
                     if (vm.loading && vm.results.isEmpty()) {
-                        SkeletonGrid(columnsSetting = vm.gridColumnsCount)
+                        SkeletonGrid(
+                            layoutMode = vm.exploreLayoutMode,
+                            columnsSetting = vm.gridColumnsCount
+                        )
                     } else if (!vm.loading && vm.results.isEmpty() && vm.error == null) {
                         Box(
                             Modifier
@@ -605,12 +623,9 @@ fun ExploreScreen(
                             }
                         }
                     } else {
-                        val gridCells = when (vm.gridColumnsCount) {
-                            1 -> StaggeredGridCells.Fixed(adaptiveColumns(1))
-                            2 -> StaggeredGridCells.Fixed(adaptiveColumns(2))
-                            3 -> StaggeredGridCells.Fixed(adaptiveColumns(3))
-                            else -> StaggeredGridCells.Adaptive(minSize = 175.dp)
-                        }
+                        val layoutMode = vm.exploreLayoutMode
+                        val gridCells = gridCellsFor(layoutMode, vm.gridColumnsCount)
+                        val gridSpacing = gridSpacingDp(layoutMode, vm.gridColumnsCount)
 
                         var pinchScale by remember { mutableFloatStateOf(1f) }
                         var pinchPivot by remember { mutableStateOf(TransformOrigin.Center) }
@@ -626,11 +641,12 @@ fun ExploreScreen(
                             columns = gridCells,
                             state = gridState,
                             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 86.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalItemSpacing = 8.dp,
+                            horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                            verticalItemSpacing = gridSpacing,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(Unit) {
+                                .pointerInput(layoutMode) {
+                                    if (layoutMode == GridLayoutMode.FEED) return@pointerInput
                                     var settleJob: kotlinx.coroutines.Job? = null
                                     awaitEachGesture {
                                         var isPinching = false
@@ -665,7 +681,7 @@ fun ExploreScreen(
                                             val cur = if (vm.gridColumnsCount == 0) 2 else vm.gridColumnsCount
                                             if (finalZoom > 1.18f && cur > 1) {
                                                 vm.setGridColumns(cur - 1)
-                                            } else if (finalZoom < 0.84f && cur < 3) {
+                                            } else if (finalZoom < 0.84f && cur < 4) {
                                                 vm.setGridColumns(cur + 1)
                                             }
                                             val fromScale = pinchScale
@@ -689,9 +705,9 @@ fun ExploreScreen(
                         itemsIndexed(
                             items = vm.results,
                             key = { _, m -> m.mediaKey },
-                            contentType = { _, m -> if (m.isVideo) 1 else 0 }
+                            contentType = { _, m -> if (layoutMode == GridLayoutMode.FEED) 3 else if (m.isVideo) 1 else 0 }
                         ) { index, media ->
-                            val ratio = remember(media.id, media.width, media.height) {
+                            val naturalRatio = remember(media.id, media.width, media.height) {
                                 if (media.width > 0 && media.height > 0) {
                                     (media.width.toFloat() / media.height.toFloat()).coerceIn(0.55f, 1.6f)
                                 } else {
@@ -702,22 +718,50 @@ fun ExploreScreen(
                                     }
                                 }
                             }
+                            val effectiveQuality = if (layoutMode != GridLayoutMode.FEED && vm.gridColumnsCount >= 4) {
+                                ImageQuality.SAVER
+                            } else {
+                                vm.effectiveImageQuality
+                            }
 
-                            MediaCard(
-                                media = media,
-                                aspectRatio = ratio,
-                                isFavorite = vm.isFavorite(media),
-                                quality = vm.effectiveImageQuality,
-                                onFavoriteClick = { vm.toggleFavorite(media) },
-                                onClick = { vm.openFullscreen(vm.results, index, fromResults = true) },
-                                modifier = Modifier
-                                    .animateItem(
-                                        fadeInSpec = Motion.effectsDefault(),
-                                        placementSpec = null,
-                                        fadeOutSpec = null
-                                    )
-                                    .edgeReveal(gridState, media.mediaKey)
-                            )
+                            if (layoutMode == GridLayoutMode.FEED) {
+                                FeedMediaCard(
+                                    media = media,
+                                    aspectRatio = naturalRatio,
+                                    isFavorite = vm.isFavorite(media),
+                                    quality = effectiveQuality,
+                                    lang = lang,
+                                    translationMode = vm.tagTranslationMode,
+                                    onFavoriteClick = { vm.toggleFavorite(media) },
+                                    onClick = { vm.openFullscreen(vm.results, index, fromResults = true) },
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = Motion.effectsDefault(),
+                                            placementSpec = null,
+                                            fadeOutSpec = null
+                                        )
+                                        .edgeReveal(gridState, media.mediaKey)
+                                )
+                            } else {
+                                val cardRatio = if (layoutMode == GridLayoutMode.UNIFORM) 3f / 4f else naturalRatio
+                                val isCompact = vm.gridColumnsCount >= 4
+                                MediaCard(
+                                    media = media,
+                                    aspectRatio = cardRatio,
+                                    isFavorite = vm.isFavorite(media),
+                                    quality = effectiveQuality,
+                                    compact = isCompact,
+                                    onFavoriteClick = { vm.toggleFavorite(media) },
+                                    onClick = { vm.openFullscreen(vm.results, index, fromResults = true) },
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = Motion.effectsDefault(),
+                                            placementSpec = null,
+                                            fadeOutSpec = null
+                                        )
+                                        .edgeReveal(gridState, media.mediaKey)
+                                )
+                            }
                         }
 
                         item(span = StaggeredGridItemSpan.FullLine, key = "feed_footer", contentType = 2) {
@@ -1153,6 +1197,17 @@ fun ExploreScreen(
                 onDismiss = { showFilterSheet = false }
             )
         }
+
+        if (showLayoutSheet) {
+            GridLayoutBottomSheet(
+                lang = lang,
+                currentMode = vm.exploreLayoutMode,
+                currentColumns = vm.gridColumnsCount,
+                onModeSelected = { vm.updateExploreLayoutMode(it) },
+                onColumnsSelected = { vm.setGridColumns(it) },
+                onDismiss = { showLayoutSheet = false }
+            )
+        }
     }
 }
 
@@ -1326,6 +1381,7 @@ private fun MediaCard(
     aspectRatio: Float,
     isFavorite: Boolean,
     quality: ImageQuality,
+    compact: Boolean = false,
     onFavoriteClick: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1366,8 +1422,9 @@ private fun MediaCard(
         "${media.source}: ${media.tagList.take(4).joinToString(", ")}"
     }
 
+    val cardShape = if (compact) ShapeTokens.Medium else ShapeTokens.LargeIncreased
     Card(
-        shape = ShapeTokens.LargeIncreased,
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
         ),
@@ -1377,7 +1434,7 @@ private fun MediaCard(
                 scaleX = animatedScale
                 scaleY = animatedScale
             }
-            .clip(ShapeTokens.LargeIncreased)
+            .clip(cardShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -1521,8 +1578,8 @@ private fun MediaCard(
                 color = favContainer,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(36.dp)
+                    .padding(if (compact) 4.dp else 6.dp)
+                    .size(if (compact) 28.dp else 36.dp)
                     .graphicsLayer {
                         scaleX = favScale.value
                         scaleY = favScale.value
@@ -1538,56 +1595,58 @@ private fun MediaCard(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
                         tint = if (isFavorite) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(if (compact) 15.dp else 18.dp)
                     )
                 }
             }
 
-            val isRealbooru = media.sourceId.equals("realbooru", ignoreCase = true) || media.url.contains("realbooru.com")
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (media.score > 0 && !isRealbooru) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            if (!compact) {
+                val isRealbooru = media.sourceId.equals("realbooru", ignoreCase = true) || media.url.contains("realbooru.com")
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (media.score > 0 && !isRealbooru) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Star,
+                                null,
+                                tint = Color.White,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = formatCompactCount(media.score),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                        modifier = Modifier.weight(1f, fill = false)
                     ) {
-                        Icon(
-                            Icons.Rounded.Star,
-                            null,
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
                         Text(
-                            text = formatCompactCount(media.score),
+                            text = media.source,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
-                    modifier = Modifier.weight(1f, fill = false)
-                ) {
-                    Text(
-                        text = media.source,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
                 }
             }
 
@@ -1601,7 +1660,7 @@ private fun MediaCard(
 }
 
 @Composable
-private fun SkeletonGrid(columnsSetting: Int) {
+private fun SkeletonGrid(layoutMode: GridLayoutMode, columnsSetting: Int) {
     val transition = rememberInfiniteTransition(label = "skeleton")
     val pulse = transition.animateFloat(
         initialValue = 0.45f,
@@ -1612,10 +1671,8 @@ private fun SkeletonGrid(columnsSetting: Int) {
         ),
         label = "skeletonPulse"
     )
-    val cells = when (columnsSetting) {
-        in 1..3 -> StaggeredGridCells.Fixed(adaptiveColumns(columnsSetting))
-        else -> StaggeredGridCells.Adaptive(minSize = 175.dp)
-    }
+    val cells = gridCellsFor(layoutMode, columnsSetting)
+    val spacing = gridSpacingDp(layoutMode, columnsSetting)
     val ratios = remember { listOf(0.75f, 1f, 0.66f, 0.8f, 1.2f, 0.7f, 0.9f, 0.62f, 1f, 0.78f, 0.7f, 1.1f) }
     val color = MaterialTheme.colorScheme.surfaceContainerHighest
     val lang = LocalAppLanguage.current
@@ -1623,20 +1680,30 @@ private fun SkeletonGrid(columnsSetting: Int) {
     LazyVerticalStaggeredGrid(
         columns = cells,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 86.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalItemSpacing = 8.dp,
+        horizontalArrangement = Arrangement.spacedBy(spacing),
+        verticalItemSpacing = spacing,
         userScrollEnabled = false,
         modifier = Modifier
             .fillMaxSize()
             .semantics { contentDescription = loadingLabel }
     ) {
         items(ratios.size) { index ->
+            val ratio = when (layoutMode) {
+                GridLayoutMode.UNIFORM -> 3f / 4f
+                GridLayoutMode.FEED -> 1f
+                GridLayoutMode.STAGGERED -> ratios[index]
+            }
+            val shape = when {
+                layoutMode == GridLayoutMode.FEED -> ShapeTokens.ExtraLarge
+                columnsSetting >= 4 -> ShapeTokens.Medium
+                else -> ShapeTokens.LargeIncreased
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(ratios[index])
+                    .aspectRatio(ratio)
                     .graphicsLayer { alpha = pulse.value }
-                    .clip(ShapeTokens.LargeIncreased)
+                    .clip(shape)
                     .background(color)
             )
         }

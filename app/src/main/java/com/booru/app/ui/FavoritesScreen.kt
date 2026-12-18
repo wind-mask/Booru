@@ -86,6 +86,7 @@ import coil3.request.ImageRequest
 import com.booru.app.GalleryViewModel
 import com.booru.app.RemoteMedia
 import com.booru.app.data.AppLanguage
+import com.booru.app.data.GridLayoutMode
 import com.booru.app.data.ImageQuality
 import com.booru.app.data.Strings
 import kotlinx.coroutines.delay
@@ -131,6 +132,7 @@ fun FavoritesScreen(
     var folderToDelete by remember { mutableStateOf<String?>(null) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showFolderSheet by remember { mutableStateOf(false) }
+    var showLayoutSheet by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     val folders = remember(vm.customFolders) {
@@ -262,6 +264,17 @@ fun FavoritesScreen(
         )
     }
 
+    if (showLayoutSheet) {
+        GridLayoutBottomSheet(
+            lang = lang,
+            currentMode = vm.favoritesLayoutMode,
+            currentColumns = vm.favoritesGridColumnsCount,
+            onModeSelected = { vm.updateFavoritesLayoutMode(it) },
+            onColumnsSelected = { vm.setFavoritesGridColumns(it) },
+            onDismiss = { showLayoutSheet = false }
+        )
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
@@ -314,39 +327,55 @@ fun FavoritesScreen(
                     )
                 }
 
-                if (vm.favoritesList.isNotEmpty() || vm.customFolders.isNotEmpty()) {
-                    val currentFolder = folders.getOrNull(folderTabController.selectedPage)
-                    FilledTonalButton(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(
                         onClick = {
                             focusManager.clearFocus()
                             keyboardController?.hide()
-                            showFolderSheet = true
+                            showLayoutSheet = true
                         },
-                        shapes = ButtonDefaults.shapes(),
-                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .widthIn(max = 200.dp)
+                        shapes = IconButtonDefaults.shapes()
                     ) {
                         Icon(
-                            imageVector = if (currentFolder == null) Icons.Rounded.FolderSpecial else Icons.Rounded.Folder,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = currentFolder ?: Strings.allFavoritesFolder(lang),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
-                            contentDescription = null,
+                            imageVector = layoutModeIcon(vm.favoritesLayoutMode),
+                            contentDescription = Strings.layoutSettingsTitle(lang),
                             modifier = Modifier.size(20.dp)
                         )
+                    }
+                    if (vm.favoritesList.isNotEmpty() || vm.customFolders.isNotEmpty()) {
+                        val currentFolder = folders.getOrNull(folderTabController.selectedPage)
+                        FilledTonalButton(
+                            onClick = {
+                                focusManager.clearFocus()
+                                keyboardController?.hide()
+                                showFolderSheet = true
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            contentPadding = PaddingValues(start = 12.dp, end = 8.dp),
+                            modifier = Modifier
+                                .padding(start = 8.dp)
+                                .widthIn(max = 180.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (currentFolder == null) Icons.Rounded.FolderSpecial else Icons.Rounded.Folder,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = currentFolder ?: Strings.allFavoritesFolder(lang),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(
+                                imageVector = Icons.Rounded.ArrowDropDown,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -687,26 +716,24 @@ fun FavoritesScreen(
                     }
                 }
             } else {
-                val gridCells = when (vm.gridColumnsCount) {
-                    1 -> StaggeredGridCells.Fixed(adaptiveColumns(1))
-                    2 -> StaggeredGridCells.Fixed(adaptiveColumns(2))
-                    3 -> StaggeredGridCells.Fixed(adaptiveColumns(3))
-                    else -> StaggeredGridCells.Adaptive(minSize = 175.dp)
-                }
+                val layoutMode = vm.favoritesLayoutMode
+                val gridCols = vm.favoritesGridColumnsCount
+                val gridCells = gridCellsFor(layoutMode, gridCols)
+                val gridSpacing = gridSpacingDp(layoutMode, gridCols)
                 LazyVerticalStaggeredGrid(
                     state = pageGridState,
                     columns = gridCells,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 86.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalItemSpacing = 8.dp,
+                    horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                    verticalItemSpacing = gridSpacing,
                     modifier = Modifier.fillMaxSize()
                 ) {
                     itemsIndexed(
                         items = pageList,
                         key = { _, m -> m.mediaKey },
-                        contentType = { _, m -> if (m.isVideo) 1 else 0 }
+                        contentType = { _, m -> if (layoutMode == GridLayoutMode.FEED) 3 else if (m.isVideo) 1 else 0 }
                     ) { index, media ->
-                        val ratio = remember(media.id, media.width, media.height) {
+                        val naturalRatio = remember(media.id, media.width, media.height) {
                             if (media.width > 0 && media.height > 0) {
                                 (media.width.toFloat() / media.height.toFloat()).coerceIn(0.55f, 1.6f)
                             } else {
@@ -717,37 +744,63 @@ fun FavoritesScreen(
                                 }
                             }
                         }
+                        val effectiveQuality = if (layoutMode != GridLayoutMode.FEED && gridCols >= 4) {
+                            ImageQuality.SAVER
+                        } else {
+                            vm.effectiveImageQuality
+                        }
                         val mediaFolder = remember(media.id, media.mediaKey, vm.favoriteFolders) {
                             vm.getMediaFolder(media)
                         }
-                        FavoriteCard(
-                            media = media,
-                            aspectRatio = ratio,
-                            quality = vm.effectiveImageQuality,
-                            folder = mediaFolder,
-                            lang = lang,
-                            modifier = Modifier.edgeReveal(pageGridState, media.mediaKey),
-                            onRemove = {
-                                vm.toggleFavorite(media)
-                                scope.launch {
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val result = snackbarHostState.showSnackbar(
-                                        message = Strings.favoriteRemoved(lang),
-                                        actionLabel = Strings.undoBtn(lang),
-                                        withDismissAction = true,
-                                        duration = SnackbarDuration.Short
-                                    )
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        vm.restoreFavorite(media)
-                                    }
+                        val removeFavorite = {
+                            vm.toggleFavorite(media)
+                            scope.launch {
+                                snackbarHostState.currentSnackbarData?.dismiss()
+                                val result = snackbarHostState.showSnackbar(
+                                    message = Strings.favoriteRemoved(lang),
+                                    actionLabel = Strings.undoBtn(lang),
+                                    withDismissAction = true,
+                                    duration = SnackbarDuration.Short
+                                )
+                                if (result == SnackbarResult.ActionPerformed) {
+                                    vm.restoreFavorite(media)
                                 }
-                            },
-                            onClick = {
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                                vm.openFullscreen(pageList, index)
                             }
-                        )
+                        }
+                        val openViewer = {
+                            focusManager.clearFocus()
+                            keyboardController?.hide()
+                            vm.openFullscreen(pageList, index)
+                        }
+
+                        if (layoutMode == GridLayoutMode.FEED) {
+                            FeedMediaCard(
+                                media = media,
+                                aspectRatio = naturalRatio,
+                                isFavorite = true,
+                                quality = effectiveQuality,
+                                lang = lang,
+                                translationMode = vm.tagTranslationMode,
+                                folder = mediaFolder,
+                                enableDoubleTapFavorite = false,
+                                onFavoriteClick = { removeFavorite() },
+                                onClick = openViewer,
+                                modifier = Modifier.edgeReveal(pageGridState, media.mediaKey)
+                            )
+                        } else {
+                            val cardRatio = if (layoutMode == GridLayoutMode.UNIFORM) 3f / 4f else naturalRatio
+                            FavoriteCard(
+                                media = media,
+                                aspectRatio = cardRatio,
+                                quality = effectiveQuality,
+                                folder = mediaFolder,
+                                lang = lang,
+                                compact = gridCols >= 4,
+                                modifier = Modifier.edgeReveal(pageGridState, media.mediaKey),
+                                onRemove = { removeFavorite() },
+                                onClick = openViewer
+                            )
+                        }
                     }
                 }
             }
@@ -1363,6 +1416,7 @@ private fun FavoriteCard(
     quality: ImageQuality,
     folder: String?,
     lang: AppLanguage,
+    compact: Boolean = false,
     onRemove: () -> Unit,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -1400,8 +1454,9 @@ private fun FavoriteCard(
         "${media.source}: ${media.tagList.take(4).joinToString(", ")}"
     }
 
+    val cardShape = if (compact) ShapeTokens.Medium else ShapeTokens.LargeIncreased
     Card(
-        shape = ShapeTokens.LargeIncreased,
+        shape = cardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest
         ),
@@ -1411,7 +1466,7 @@ private fun FavoriteCard(
                 scaleX = animatedScale
                 scaleY = animatedScale
             }
-            .clip(ShapeTokens.LargeIncreased)
+            .clip(cardShape)
             .clickable(
                 interactionSource = interactionSource,
                 indication = LocalIndication.current,
@@ -1535,8 +1590,8 @@ private fun FavoriteCard(
                 onClick = onRemove,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(8.dp)
-                    .size(36.dp),
+                    .padding(if (compact) 4.dp else 8.dp)
+                    .size(if (compact) 28.dp else 36.dp),
                 shapes = IconButtonDefaults.shapes(shape = CircleShape, pressedShape = IconButtonDefaults.smallPressedShape),
                 colors = IconButtonDefaults.filledTonalIconButtonColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.95f),
@@ -1547,58 +1602,60 @@ private fun FavoriteCard(
                     Icons.Rounded.Favorite,
                     contentDescription = Strings.tr(lang, "Remove from favorites", "Убрать из избранного", "お気に入りから削除", "从收藏中移除", "즐겨찾기에서 제거", "إزالة من المفضلة"),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(if (compact) 15.dp else 18.dp)
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (folder != null) {
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
-                        modifier = Modifier.weight(1f, fill = false)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            if (!compact) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (folder != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                            modifier = Modifier.weight(1f, fill = false)
                         ) {
-                            Icon(
-                                Icons.Rounded.Folder,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Text(
-                                text = folder,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = folder,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
-                }
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
-                ) {
-                    Text(
-                        text = media.source,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                    Spacer(Modifier.weight(1f))
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f)
+                    ) {
+                        Text(
+                            text = media.source,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
         }

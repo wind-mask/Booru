@@ -42,6 +42,23 @@ enum class ImageQuality(val code: String) {
     SAVER("saver")
 }
 
+/**
+ * 网格排布模式。
+ */
+enum class GridLayoutMode(val code: String) {
+    /** 瀑布流（原图比例不裁切）。 */
+    STAGGERED("staggered"),
+    /** 整齐网格（固定 3:4 比例）。 */
+    UNIFORM("uniform"),
+    /** 大图信息流（单列大图 + 标签与元信息）。 */
+    FEED("feed");
+
+    companion object {
+        fun fromCode(code: String?): GridLayoutMode =
+            entries.find { it.code == code } ?: STAGGERED
+    }
+}
+
 class BooruPreferences(private val context: Context) {
 
     private val safeData: Flow<Preferences> = context.dataStore.data
@@ -95,6 +112,9 @@ class BooruPreferences(private val context: Context) {
         val KEY_FAVORITE_FOLDERS_JSON = stringPreferencesKey("favorite_folders_json")
         val KEY_CUSTOM_FOLDERS = stringSetPreferencesKey("custom_folders")
         val KEY_GRID_COLUMNS_COUNT = intPreferencesKey("grid_columns_count")
+        val KEY_EXPLORE_LAYOUT_MODE = stringPreferencesKey("explore_layout_mode")
+        val KEY_FAVORITES_LAYOUT_MODE = stringPreferencesKey("favorites_layout_mode")
+        val KEY_FAVORITES_GRID_COLUMNS_COUNT = intPreferencesKey("favorites_grid_columns_count")
         val KEY_DISABLED_SOURCES = stringSetPreferencesKey("disabled_sources")
         val KEY_NOT_INTERESTED = stringPreferencesKey("not_interested_keys")
         private const val NOT_INTERESTED_MAX = 3000
@@ -276,7 +296,19 @@ class BooruPreferences(private val context: Context) {
     }
 
     val gridColumnsCount: Flow<Int> = read { prefs ->
-        (prefs[KEY_GRID_COLUMNS_COUNT] ?: 0).coerceIn(0, 3)
+        (prefs[KEY_GRID_COLUMNS_COUNT] ?: 0).coerceIn(0, 4)
+    }
+
+    val exploreLayoutMode: Flow<GridLayoutMode> = read { prefs ->
+        GridLayoutMode.fromCode(prefs[KEY_EXPLORE_LAYOUT_MODE])
+    }
+
+    val favoritesLayoutMode: Flow<GridLayoutMode> = read { prefs ->
+        GridLayoutMode.fromCode(prefs[KEY_FAVORITES_LAYOUT_MODE])
+    }
+
+    val favoritesGridColumnsCount: Flow<Int> = read { prefs ->
+        (prefs[KEY_FAVORITES_GRID_COLUMNS_COUNT] ?: 0).coerceIn(0, 4)
     }
 
     suspend fun saveCustomSources(sources: List<CustomBooruSource>) {
@@ -664,7 +696,19 @@ class BooruPreferences(private val context: Context) {
     }
 
     suspend fun setGridColumnsCount(cols: Int) {
-        context.dataStore.edit { it[KEY_GRID_COLUMNS_COUNT] = cols.coerceIn(0, 3) }
+        context.dataStore.edit { it[KEY_GRID_COLUMNS_COUNT] = cols.coerceIn(0, 4) }
+    }
+
+    suspend fun setExploreLayoutMode(mode: GridLayoutMode) {
+        context.dataStore.edit { it[KEY_EXPLORE_LAYOUT_MODE] = mode.code }
+    }
+
+    suspend fun setFavoritesLayoutMode(mode: GridLayoutMode) {
+        context.dataStore.edit { it[KEY_FAVORITES_LAYOUT_MODE] = mode.code }
+    }
+
+    suspend fun setFavoritesGridColumnsCount(cols: Int) {
+        context.dataStore.edit { it[KEY_FAVORITES_GRID_COLUMNS_COUNT] = cols.coerceIn(0, 4) }
     }
 
     suspend fun clearRecommendationData() {

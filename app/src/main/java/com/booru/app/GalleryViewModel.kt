@@ -20,6 +20,7 @@ import com.booru.app.data.AppUpdateInfo
 import com.booru.app.data.BooruCacheManager
 import com.booru.app.data.BooruPreferences
 import com.booru.app.data.CustomBooruSource
+import com.booru.app.data.GridLayoutMode
 import com.booru.app.data.ImageQuality
 import com.booru.app.data.RecommendationRanker
 import com.booru.app.data.TagCategory
@@ -190,6 +191,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var favoriteFolders by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var customFolders by mutableStateOf<Set<String>>(emptySet()); private set
     var gridColumnsCount by mutableIntStateOf(0); private set
+    var exploreLayoutMode by mutableStateOf(GridLayoutMode.STAGGERED); private set
+    var favoritesLayoutMode by mutableStateOf(GridLayoutMode.STAGGERED); private set
+    var favoritesGridColumnsCount by mutableIntStateOf(0); private set
     var tagTranslationMode by mutableStateOf(TagTranslationMode.AUTO); private set
 
     private var currentPage = 0
@@ -342,6 +346,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             }
             customFolders = readPref(prefs.customFolders, emptySet())
             gridColumnsCount = readPref(prefs.gridColumnsCount, 0)
+            exploreLayoutMode = readPref(prefs.exploreLayoutMode, GridLayoutMode.STAGGERED)
+            favoritesLayoutMode = readPref(prefs.favoritesLayoutMode, GridLayoutMode.STAGGERED)
+            favoritesGridColumnsCount = readPref(prefs.favoritesGridColumnsCount, 0)
             imageQuality = readPref(prefs.imageQuality, ImageQuality.SAMPLE)
             offlineCount = readPref(prefs.offlineCount, 200)
             disabledSources = readPref(prefs.disabledSources, emptySet())
@@ -453,6 +460,15 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             prefs.gridColumnsCount.collect { gridColumnsCount = it }
+        }
+        viewModelScope.launch {
+            prefs.exploreLayoutMode.collect { exploreLayoutMode = it }
+        }
+        viewModelScope.launch {
+            prefs.favoritesLayoutMode.collect { favoritesLayoutMode = it }
+        }
+        viewModelScope.launch {
+            prefs.favoritesGridColumnsCount.collect { favoritesGridColumnsCount = it }
         }
         viewModelScope.launch {
             checkForUpdates(isAutoCheck = true)
@@ -1846,9 +1862,32 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun setGridColumns(cols: Int) {
-        gridColumnsCount = cols.coerceIn(0, 3)
+        val clamped = cols.coerceIn(0, 4)
+        gridColumnsCount = clamped
         viewModelScope.launch {
-            prefs.setGridColumnsCount(cols)
+            prefs.setGridColumnsCount(clamped)
+        }
+    }
+
+    fun updateExploreLayoutMode(mode: GridLayoutMode) {
+        exploreLayoutMode = mode
+        viewModelScope.launch {
+            prefs.setExploreLayoutMode(mode)
+        }
+    }
+
+    fun updateFavoritesLayoutMode(mode: GridLayoutMode) {
+        favoritesLayoutMode = mode
+        viewModelScope.launch {
+            prefs.setFavoritesLayoutMode(mode)
+        }
+    }
+
+    fun setFavoritesGridColumns(cols: Int) {
+        val clamped = cols.coerceIn(0, 4)
+        favoritesGridColumnsCount = clamped
+        viewModelScope.launch {
+            prefs.setFavoritesGridColumnsCount(clamped)
         }
     }
 
