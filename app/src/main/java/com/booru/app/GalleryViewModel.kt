@@ -214,6 +214,12 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var isBlockedError by mutableStateOf(false); private set
     var isUnreachableError by mutableStateOf(false); private set
     var resultsEpoch by mutableIntStateOf(0); private set
+    private val searchBackStack = SearchBackStack()
+    var canNavigateSearchBack by mutableStateOf(false); private set
+    var scrollRestoreRequest by mutableStateOf<ScrollRestoreRequest?>(null); private set
+    private var scrollRestoreSeq = 0L
+    private var exploreScrollIndex = 0
+    private var exploreScrollOffset = 0
     private val favoriteMutex = Mutex()
 
     init {
@@ -1259,12 +1265,128 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         error = e.message ?: "Failed to load data"
     }
 
+    fun updateExploreScrollPosition(index: Int, offset: Int) {
+        exploreScrollIndex = index
+        exploreScrollOffset = offset
+    }
+
+    private fun currentFilterFingerprint() = SearchFilterFingerprint(
+        safeMode = safeMode,
+        excludeSafe = excludeSafe,
+        noAi = noAi,
+        noFurry = noFurry,
+        sortOrder = sortOrder,
+        contentTypes = selectedContentTypes,
+        disabledSources = disabledSources
+    )
+
+    private fun captureSearchBackEntry() = SearchBackEntry(
+        source = source,
+        query = query,
+        results = results,
+        currentPage = currentPage,
+        hasMore = hasMore,
+        activeTagCount = activeTagCount,
+        recTagPages = recTagPages.toMap(),
+        filterFingerprint = currentFilterFingerprint(),
+        scrollIndex = exploreScrollIndex,
+        scrollOffset = exploreScrollOffset
+    )
+
+    fun clearSearchBackStack() {
+        searchBackStack.clear()
+        canNavigateSearchBack = false
+    }
+
+    fun clearSearch() {
+        clearSearchBackStack()
+        search(source, "", safeMode, pushToBackStack = false)
+    }
+
+    /**
+     * 沿搜索返回栈回到上一次搜索状态；优先恢复缓存列表与滚动位置，
+     * 若缓存失效或无返回栈但当前存在搜索词则回退重搜或清空搜索。
+     */
+    fun navigateSearchBack(): Boolean {
+        val entry = searchBackStack.pop()
+        canNavigateSearchBack = searchBackStack.canGoBack
+        if (entry == null) {
+            if (query.isNotBlank()) {
+                search(source, "", safeMode, pushToBackStack = false, recordSearchHistory = false)
+                return true
+            }
+            return false
+        }
+
+        val sourceAvailable: (String) -> Boolean = { src ->
+            src == BooruRepository.SOURCE_ALL || availableSources.any { it.equals(src, ignoreCase = true) }
+        }
+
+        if (searchBackStack.canRestoreSnapshot(entry, currentFilterFingerprint(), sourceAvailable)) {
+            val restored = entry.results.filterNot {
+                isNotInterested(it) || com.booru.app.data.TagBlacklistMatcher.isBlacklisted(it, tagBlacklist)
+            }
+            if (restored.isNotEmpty()) {
+                currentSearchGeneration++
+                loadMoreToken++
+                searchJob?.cancel()
+                loadMoreJob?.cancel()
+                aiScanJobs.forEach { it.cancel() }
+                aiScanJobs.clear()
+
+                loading = false
+                isRefreshing = false
+                isPullRefreshing = false
+                isTabRefreshing = false
+                loadingMore = false
+                loadMoreError = false
+                emptyLoadMoreStreak = 0
+                error = null
+                isNetworkError = false
+                isTimeoutError = false
+                isBlockedError = false
+                isUnreachableError = false
+                isAuthError = false
+                authErrorSource = null
+                authErrorCode = null
+                if (fullscreenState?.isFromResults == true) fullscreenState = null
+
+                source = entry.source
+                query = entry.query
+                results = restored
+                currentPage = entry.currentPage
+                hasMore = entry.hasMore
+                activeTagCount = entry.activeTagCount
+                recTagPages.clear()
+                recTagPages.putAll(entry.recTagPages)
+                commitPaging()
+                needsFeedRefresh = false
+                scrollRestoreRequest = ScrollRestoreRequest(++scrollRestoreSeq, entry.scrollIndex, entry.scrollOffset)
+                return true
+            }
+        }
+
+        val resolvedSource = if (sourceAvailable(entry.source)) entry.source else BooruRepository.SOURCE_ALL
+        search(resolvedSource, entry.query, safeMode, pushToBackStack = false, recordSearchHistory = false)
+        return true
+    }
+
     fun search(
         source: String = this.source,
         tags: String = this.query,
         safeMode: Boolean = this.safeMode,
-        isPullRefresh: Boolean = false
+        isPullRefresh: Boolean = false,
+        pushToBackStack: Boolean = false,
+        recordSearchHistory: Boolean = true
     ) {
+        if (pushToBackStack && !isPullRefresh) {
+            val sameTarget = this.source.equals(source, ignoreCase = true) &&
+                this.query.trim().equals(tags.trim(), ignoreCase = true)
+            if (!sameTarget) {
+                searchBackStack.push(captureSearchBackEntry())
+                canNavigateSearchBack = searchBackStack.canGoBack
+            }
+        }
         val searchGen = ++currentSearchGeneration
         if (!isPullRefresh) recTagPages.clear()
         val shownKeys = if (isPullRefresh && tags.isBlank()) {
@@ -1312,7 +1434,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             tagSuggestions.find { it.value.equals(trimmedTags, ignoreCase = true) }?.count ?: 0
         } else 0
 
-        if (trimmedTags.isNotEmpty() && !suppressRecording && !isPullRefresh) {
+        if (trimmedTags.isNotEmpty() && !suppressRecording && !isPullRefresh && recordSearchHistory) {
             val now = System.currentTimeMillis()
             val last = lastRecordedSearch
             if (last == null || !last.first.equals(trimmedTags, ignoreCase = true) || now - last.second > SEARCH_DEDUPE_MS) {
@@ -1468,9 +1590,8 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         val finalSource = BooruRepository.AVAILABLE_SOURCES.firstOrNull { it.equals(targetSource, ignoreCase = true) }
             ?: customSources.find { (it.id == targetSource || it.key == targetSource) && it.enabled }?.id
             ?: source
-        source = finalSource
         showOfflinePosts = false
-        search(finalSource, cleanTag, safeMode)
+        search(finalSource, cleanTag, safeMode, pushToBackStack = true)
     }
 
     var suggestionsLoading by mutableStateOf(false); private set
@@ -1799,6 +1920,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
         if (awayMs < FEED_STALE_MS || fullscreenState != null || showOfflinePosts) return
         val onRecommendations = source == BooruRepository.SOURCE_ALL && query.isBlank()
         if (!onRecommendations && awayMs >= RETURN_TO_RECOMMENDATIONS_MS) {
+            clearSearchBackStack()
             search(BooruRepository.SOURCE_ALL, "", safeMode)
         } else if (onRecommendations && !loading && !isRefreshing) {
             refresh()
@@ -1953,6 +2075,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     fun clearRecommendationMemory(onDone: () -> Unit = {}) {
         searchJob?.cancel()
         loadMoreJob?.cancel()
+        clearSearchBackStack()
         needsFeedRefresh = true
         source = BooruRepository.SOURCE_ALL
         query = ""

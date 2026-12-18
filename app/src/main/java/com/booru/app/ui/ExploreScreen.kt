@@ -143,20 +143,33 @@ fun ExploreScreen(
         }
     }
 
-    BackHandler(enabled = searchExpanded || vm.query.isNotBlank()) {
+    BackHandler(enabled = searchExpanded || vm.canNavigateSearchBack || vm.query.isNotBlank()) {
         if (searchExpanded) {
             searchExpanded = false
             localQuery = TextFieldValue(vm.query, TextRange(vm.query.length))
             vm.clearTagSuggestions()
-        } else if (vm.query.isNotBlank()) {
-            localQuery = TextFieldValue("")
-            vm.search(vm.source, "", vm.safeMode)
+        } else {
+            vm.navigateSearchBack()
         }
     }
 
     val gridState = rememberLazyStaggeredGridState()
     var handledScrollTrigger by rememberSaveable { mutableLongStateOf(vm.scrollToTopTrigger) }
     var handledResultsEpoch by rememberSaveable { mutableIntStateOf(vm.resultsEpoch) }
+    var handledScrollRestoreId by rememberSaveable { mutableLongStateOf(vm.scrollRestoreRequest?.id ?: 0L) }
+
+    LaunchedEffect(gridState) {
+        snapshotFlow { gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset }
+            .distinctUntilChanged()
+            .collect { (idx, off) -> vm.updateExploreScrollPosition(idx, off) }
+    }
+
+    LaunchedEffect(vm.scrollRestoreRequest) {
+        val req = vm.scrollRestoreRequest ?: return@LaunchedEffect
+        if (req.id == handledScrollRestoreId) return@LaunchedEffect
+        handledScrollRestoreId = req.id
+        gridState.scrollToItem(req.index, req.offset)
+    }
 
     LaunchedEffect(vm.scrollToTopTrigger) {
         if (vm.scrollToTopTrigger == handledScrollTrigger) return@LaunchedEffect
@@ -865,7 +878,7 @@ fun ExploreScreen(
                         onClick = {
                             localQuery = TextFieldValue("")
                             vm.clearTagSuggestions()
-                            vm.search(vm.source, "", vm.safeMode)
+                            vm.clearSearch()
                         },
                         modifier = Modifier.size(48.dp)
                     ) {
@@ -894,7 +907,11 @@ fun ExploreScreen(
         fun submitSearch(raw: String) {
             val q = raw.trim().replace(Regex("\\s+"), " ")
             localQuery = TextFieldValue(q, TextRange(q.length))
-            vm.search(vm.source, q, vm.safeMode)
+            if (q.isBlank()) {
+                vm.clearSearch()
+            } else {
+                vm.search(vm.source, q, vm.safeMode, pushToBackStack = true)
+            }
             searchExpanded = false
             vm.clearTagSuggestions()
         }
@@ -1832,7 +1849,7 @@ private fun EmptyResultActions(vm: GalleryViewModel, lang: AppLanguage) {
                 if (canJoin) {
                     val joined = plainTokens.joinToString("_")
                     SuggestionChip(
-                        onClick = { vm.search(vm.source, joined, vm.safeMode) },
+                        onClick = { vm.search(vm.source, joined, vm.safeMode, pushToBackStack = true) },
                         label = { Text(Strings.searchAsOneTag(lang).format(joined), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         icon = { Icon(Icons.Rounded.JoinInner, null, modifier = Modifier.size(SuggestionChipDefaults.IconSize)) },
                         shape = CircleShape

@@ -384,8 +384,8 @@ fun BooruApp(
     BackHandler(enabled = vm.fullscreenState == null) {
         if (selectedTab != 0) {
             selectedTab = 0
-        } else if (vm.query.isNotBlank()) {
-            vm.search(vm.source, "", vm.safeMode)
+        } else if (vm.canNavigateSearchBack || vm.query.isNotBlank()) {
+            vm.navigateSearchBack()
         } else {
             val now = System.currentTimeMillis()
             if (now - lastBackPressTime < 2000L) {
