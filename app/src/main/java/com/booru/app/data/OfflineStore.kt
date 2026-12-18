@@ -287,7 +287,7 @@ object OfflineStore {
         return try {
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", BooruRepository.USER_AGENT)
+                .header("User-Agent", BooruHeaders.userAgentFor(url, BooruRepository.USER_AGENT))
                 .header("Referer", BooruHeaders.refererFor(url))
                 .build()
             val call = client.newCall(request)

@@ -88,7 +88,7 @@ object BooruCacheManager {
             try {
                 val req = Request.Builder()
                     .url(url)
-                    .header("User-Agent", BooruHeaders.BROWSER_USER_AGENT)
+                    .header("User-Agent", BooruHeaders.userAgentFor(url))
                     .header("Referer", BooruHeaders.refererFor(url))
                     .build()
 

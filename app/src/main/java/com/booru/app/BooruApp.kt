@@ -97,7 +97,7 @@ class BooruApplication : Application(), SingletonImageLoader.Factory {
                 }
 
                 val referer = BooruHeaders.refererFor(url)
-                val userAgent = BooruHeaders.BROWSER_USER_AGENT
+                val userAgent = BooruHeaders.userAgentFor(url)
 
                 val newRequest = originalRequest.newBuilder()
                     .header("User-Agent", userAgent)
@@ -170,7 +170,7 @@ object BooruVideoCache {
 
     fun httpDataSourceFactory(url: String, client: OkHttpClient = playerClient): androidx.media3.datasource.okhttp.OkHttpDataSource.Factory =
         androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(client)
-            .setUserAgent(USER_AGENT)
+            .setUserAgent(BooruHeaders.userAgentFor(url))
             .setDefaultRequestProperties(mapOf("Referer" to refererFor(url), "Accept" to "*/*"))
 
     private val playerClient: OkHttpClient by lazy {
@@ -199,7 +199,7 @@ object BooruVideoCache {
     private suspend fun resolveContentLength(url: String): Long? = try {
         val request = okhttp3.Request.Builder()
             .url(url)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", BooruHeaders.userAgentFor(url))
             .header("Referer", refererFor(url))
             .header("Range", "bytes=0-0")
             .build()

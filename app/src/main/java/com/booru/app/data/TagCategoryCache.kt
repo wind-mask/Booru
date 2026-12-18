@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.booru.app.data.network.BooruHeaders
 import com.booru.app.data.network.NetworkClient
 import com.booru.app.data.network.await
 import kotlinx.coroutines.Dispatchers
@@ -47,7 +48,7 @@ object TagCategoryCache {
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val fallbackChecked = ConcurrentHashMap.newKeySet<String>()
 
-    private const val LOOKUP_USER_AGENT = "BooruApp/7.0 (Android; +https://github.com/weekanya/Booru)"
+    private const val LOOKUP_USER_AGENT = BooruHeaders.APP_USER_AGENT
     private val TAG_ELEMENT = Regex("<tag\\s[^>]*>")
     private val ATTRIBUTE = Regex("(\\w+)=\"([^\"]*)\"")
 

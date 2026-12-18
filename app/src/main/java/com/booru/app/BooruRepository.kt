@@ -18,6 +18,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import com.booru.app.data.network.BooruHeaders
 import com.booru.app.data.network.NetworkClient
 import com.booru.app.data.network.await
 import org.json.JSONArray
@@ -413,7 +414,7 @@ class BooruRepository(
     }
 
     private suspend fun fetchJsonArray(url: HttpUrl, referer: String? = null): JSONArray? {
-        val builder = Request.Builder().url(url).header("User-Agent", USER_AGENT)
+        val builder = Request.Builder().url(url).header("User-Agent", BooruHeaders.userAgentFor(url.toString(), USER_AGENT))
         if (referer != null) builder.header("Referer", referer)
         return client.newCall(builder.build()).await().use { response ->
             if (!response.isSuccessful) return@use null
@@ -902,7 +903,11 @@ class BooruRepository(
 
             val reqBuilder = Request.Builder()
                 .url(fullUrl)
-                .header("User-Agent", USER_AGENT)
+                .header(
+                    "User-Agent",
+                    if (custom.engine == BooruEngine.DANBOORU) BooruHeaders.APP_USER_AGENT
+                    else BooruHeaders.userAgentFor(fullUrl.toString(), USER_AGENT)
+                )
                 .header("Referer", "$base/")
 
             if (custom.engine == BooruEngine.DANBOORU && customUid.isNotBlank() && customKey.isNotBlank()) {
@@ -941,7 +946,7 @@ class BooruRepository(
 
             val req = Request.Builder()
                 .url(fullUrl)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", BooruHeaders.userAgentFor(fullUrl.toString(), USER_AGENT))
                 .header("Referer", "https://realbooru.com/")
                 .build()
 
@@ -1010,7 +1015,7 @@ class BooruRepository(
 
         val reqBuilder = Request.Builder()
             .url(fullUrl)
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", BooruHeaders.userAgentFor(fullUrl.toString(), USER_AGENT))
 
         when (key) {
             "gelbooru"  -> reqBuilder.header("Referer", "https://gelbooru.com/")

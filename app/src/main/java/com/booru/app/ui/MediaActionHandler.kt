@@ -118,7 +118,7 @@ object MediaActionHandler {
     private suspend fun saveRemote(context: Context, media: RemoteMedia, downloadUrl: String, exact: Boolean): Result<String> = coroutineScope {
         val request = Request.Builder()
             .url(downloadUrl)
-            .header("User-Agent", BooruHeaders.BROWSER_USER_AGENT)
+            .header("User-Agent", BooruHeaders.userAgentFor(downloadUrl))
             .header("Referer", BooruHeaders.refererFor(downloadUrl))
             .build()
 
