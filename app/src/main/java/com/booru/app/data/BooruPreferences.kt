@@ -67,6 +67,7 @@ class BooruPreferences(private val context: Context) {
         val KEY_DATA_SAVER_MOBILE = booleanPreferencesKey("data_saver_mobile")
         val KEY_OFFLINE_COUNT = intPreferencesKey("offline_count")
         val KEY_LANGUAGE = stringPreferencesKey("app_language")
+        val KEY_TAG_TRANSLATION_MODE = stringPreferencesKey("tag_translation_mode")
         val KEY_SEARCH_HISTORY = stringSetPreferencesKey("search_history")
         val KEY_SEARCH_HISTORY_JSON = stringPreferencesKey("search_history_json")
         val KEY_FAVORITES_JSON = stringPreferencesKey("favorites_json")
@@ -164,6 +165,14 @@ class BooruPreferences(private val context: Context) {
     val language: Flow<AppLanguage> = read { prefs ->
         val code = prefs[KEY_LANGUAGE] ?: AppLanguage.ENGLISH.code
         AppLanguage.entries.find { it.code == code } ?: AppLanguage.ENGLISH
+    }
+
+    val tagTranslationMode: Flow<TagTranslationMode> = read { prefs ->
+        TagTranslationMode.fromCode(prefs[KEY_TAG_TRANSLATION_MODE])
+    }
+
+    suspend fun setTagTranslationMode(mode: TagTranslationMode) {
+        context.dataStore.edit { it[KEY_TAG_TRANSLATION_MODE] = mode.code }
     }
 
     val searchHistory: Flow<List<String>> = read { prefs ->

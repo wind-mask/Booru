@@ -69,6 +69,8 @@ import com.booru.app.data.StatsPeriod
 import com.booru.app.data.Strings
 import com.booru.app.data.TagCategory
 import com.booru.app.data.TagCategoryCache
+import com.booru.app.data.TagTranslationMode
+import com.booru.app.data.TagTranslationStore
 import com.booru.app.data.db.AppDatabase
 import com.booru.app.data.db.FavoriteEntity
 import com.booru.app.data.db.HistoryEntity
@@ -86,7 +88,8 @@ fun FavoriteStatsScreen(
     allowTagLookup: Boolean,
     interests: List<Pair<String, Float>>,
     onClearHistory: ((Boolean) -> Unit) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    translationMode: TagTranslationMode = TagTranslationMode.AUTO
 ) {
     Dialog(
         onDismissRequest = onDismiss,
@@ -111,13 +114,20 @@ fun FavoriteStatsScreen(
                 clip = backProgress > 0f
             }
         ) {
-            FavoriteStatsContent(lang, allowTagLookup, interests, onClearHistory, onDismiss)
+            FavoriteStatsContent(lang, allowTagLookup, interests, translationMode, onClearHistory, onDismiss)
         }
     }
 }
 
 @Composable
-private fun FavoriteStatsContent(lang: AppLanguage, allowTagLookup: Boolean, interests: List<Pair<String, Float>>, onClearHistory: ((Boolean) -> Unit) -> Unit, onDismiss: () -> Unit) {
+private fun FavoriteStatsContent(
+    lang: AppLanguage,
+    allowTagLookup: Boolean,
+    interests: List<Pair<String, Float>>,
+    translationMode: TagTranslationMode,
+    onClearHistory: ((Boolean) -> Unit) -> Unit,
+    onDismiss: () -> Unit
+) {
     val context = LocalContext.current
     val locale = remember(lang) { Locale.forLanguageTag(lang.code) }
 
@@ -186,9 +196,22 @@ private fun FavoriteStatsContent(lang: AppLanguage, allowTagLookup: Boolean, int
     }
 
     val cacheVersion = TagCategoryCache.version
+    val translationVersion = TagTranslationStore.version
     val stats by produceState<FavoriteStats?>(null, favorites, history, period, cacheVersion) {
         val list = favorites ?: return@produceState
         value = withContext(Dispatchers.Default) { FavoriteStats.compute(list, history, period) }
+    }
+    LaunchedEffect(stats, interests, translationMode, lang, translationVersion) {
+        val current = stats ?: return@LaunchedEffect
+        if (!TagTranslationStore.isReady || !translationMode.isActiveFor(lang)) return@LaunchedEffect
+        val tagsToPreload = buildList {
+            current.topTags.forEach { add(it.label) }
+            current.topCharacters.forEach { add(it.label) }
+            current.topArtists.forEach { add(it.label) }
+            current.topCopyrights.forEach { add(it.label) }
+            interests.forEach { add(it.first) }
+        }
+        TagTranslationStore.preload(tagsToPreload)
     }
     val tabs = listOf(
         Strings.tr(lang, "Overview", "Обзор", "概要", "概览", "개요", "نظرة عامة") to Icons.Rounded.Insights,
@@ -358,8 +381,8 @@ private fun FavoriteStatsContent(lang: AppLanguage, allowTagLookup: Boolean, int
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 when (page) {
-                                    0 -> OverviewPage(current, period, lang, locale)
-                                    1 -> InterestsPage(current, interests, lang)
+                                    0 -> OverviewPage(current, period, lang, locale, translationMode, translationVersion)
+                                    1 -> InterestsPage(current, interests, lang, translationMode, translationVersion)
                                     else -> ActivityPage(current, lang, locale)
                                 }
                             }
@@ -381,7 +404,14 @@ private fun FavoriteStatsContent(lang: AppLanguage, allowTagLookup: Boolean, int
 }
 
 @Composable
-private fun OverviewPage(stats: FavoriteStats, period: StatsPeriod, lang: AppLanguage, locale: Locale) {
+private fun OverviewPage(
+    stats: FavoriteStats,
+    period: StatsPeriod,
+    lang: AppLanguage,
+    locale: Locale,
+    translationMode: TagTranslationMode,
+    translationVersion: Int
+) {
     SummaryCard(stats, period, lang)
 
     val spotlights = listOfNotNull(
@@ -393,7 +423,7 @@ private fun OverviewPage(stats: FavoriteStats, period: StatsPeriod, lang: AppLan
         SectionHeader(Strings.tr(lang, "Your top picks", "Ваши любимчики", "あなたの推し", "你的最爱", "나의 최애", "مفضلاتك"))
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             spotlights.forEachIndexed { index, (category, title, entry) ->
-                SpotlightRow(category, title, entry, lang, segmentShape(index, spotlights.size))
+                SpotlightRow(category, title, entry, lang, segmentShape(index, spotlights.size), translationMode, translationVersion)
             }
         }
     }
@@ -420,7 +450,13 @@ private fun OverviewPage(stats: FavoriteStats, period: StatsPeriod, lang: AppLan
 }
 
 @Composable
-private fun InterestsPage(stats: FavoriteStats, interests: List<Pair<String, Float>>, lang: AppLanguage) {
+private fun InterestsPage(
+    stats: FavoriteStats,
+    interests: List<Pair<String, Float>>,
+    lang: AppLanguage,
+    translationMode: TagTranslationMode,
+    translationVersion: Int
+) {
     val groups = listOf(
         Triple(TagCategory.CHARACTER, Strings.tr(lang, "Characters", "Персонажи", "キャラクター", "角色", "캐릭터", "الشخصيات"), stats.topCharacters),
         Triple(TagCategory.ARTIST, Strings.tr(lang, "Artists", "Авторы", "絵師", "画师", "작가", "الفنانون"), stats.topArtists),
@@ -432,7 +468,7 @@ private fun InterestsPage(stats: FavoriteStats, interests: List<Pair<String, Flo
             Icons.Rounded.AutoAwesome,
             Strings.tr(lang, "Shaping your feed", "Сейчас влияет на ленту", "フィードに影響中", "正在影响推荐", "피드에 반영 중", "يشكّل خلاصتك")
         ) {
-            InterestBars(interests.take(8))
+            InterestBars(interests.take(8), lang, translationMode, translationVersion)
         }
     }
     if (stats.topTags.isNotEmpty()) {
@@ -440,7 +476,7 @@ private fun InterestsPage(stats: FavoriteStats, interests: List<Pair<String, Flo
             Icons.Rounded.Tag,
             Strings.tr(lang, "Your vibe", "Ваш вайб", "あなたの好み", "你的口味", "나의 취향", "ذوقك")
         ) {
-            TagCloud(stats.topTags)
+            TagCloud(stats.topTags, lang, translationMode, translationVersion)
         }
     }
     groups.forEach { (category, title, entries) ->
@@ -448,7 +484,7 @@ private fun InterestsPage(stats: FavoriteStats, interests: List<Pair<String, Flo
             category.icon,
             title
         ) {
-            RankedBars(entries.take(8), MaterialTheme.colorScheme.primary)
+            RankedBars(entries.take(8), MaterialTheme.colorScheme.primary, lang = lang, translationMode = translationMode, translationVersion = translationVersion)
         }
     }
     if (stats.topSearches.isNotEmpty()) {
@@ -644,7 +680,15 @@ private fun segmentShape(index: Int, count: Int): RoundedCornerShape {
 }
 
 @Composable
-private fun SpotlightRow(category: TagCategory, title: String, entry: CountEntry, lang: AppLanguage, shape: RoundedCornerShape) {
+private fun SpotlightRow(
+    category: TagCategory,
+    title: String,
+    entry: CountEntry,
+    lang: AppLanguage,
+    shape: RoundedCornerShape,
+    translationMode: TagTranslationMode,
+    translationVersion: Int
+) {
     val tint = categoryTint(category)
     Surface(
         shape = shape,
@@ -677,8 +721,11 @@ private fun SpotlightRow(category: TagCategory, title: String, entry: CountEntry
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                val displayLabel = remember(entry.label, lang, translationMode, translationVersion) {
+                    TagTranslationStore.formatDisplayTag(entry.label, prettyTag(entry.label), lang, translationMode)
+                }
                 Text(
-                    text = prettyTag(entry.label),
+                    text = displayLabel,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -867,7 +914,16 @@ private fun FactTile(icon: ImageVector, value: String, label: String, modifier: 
 }
 
 @Composable
-private fun RankedBars(entries: List<CountEntry>, accent: Color, startRank: Int = 1, prettify: Boolean = true, suffix: String = "") {
+private fun RankedBars(
+    entries: List<CountEntry>,
+    accent: Color,
+    startRank: Int = 1,
+    prettify: Boolean = true,
+    suffix: String = "",
+    lang: AppLanguage = AppLanguage.ENGLISH,
+    translationMode: TagTranslationMode = TagTranslationMode.OFF,
+    translationVersion: Int = 0
+) {
     val max = entries.maxOfOrNull { it.count }?.coerceAtLeast(1) ?: 1
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         entries.forEachIndexed { index, entry ->
@@ -899,8 +955,15 @@ private fun RankedBars(entries: List<CountEntry>, accent: Color, startRank: Int 
                             .padding(horizontal = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val displayLabel = remember(entry.label, prettify, lang, translationMode, translationVersion) {
+                            if (prettify) {
+                                TagTranslationStore.formatDisplayTag(entry.label, prettyTag(entry.label), lang, translationMode)
+                            } else {
+                                entry.label
+                            }
+                        }
                         Text(
-                            text = if (prettify) prettyTag(entry.label) else entry.label,
+                            text = displayLabel,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -922,13 +985,21 @@ private fun RankedBars(entries: List<CountEntry>, accent: Color, startRank: Int 
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagCloud(entries: List<CountEntry>) {
+private fun TagCloud(
+    entries: List<CountEntry>,
+    lang: AppLanguage,
+    translationMode: TagTranslationMode,
+    translationVersion: Int
+) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         entries.forEachIndexed { index, entry ->
             val highlight = index < 3
+            val displayLabel = remember(entry.label, lang, translationMode, translationVersion) {
+                TagTranslationStore.formatDisplayTag(entry.label, prettyTag(entry.label), lang, translationMode)
+            }
             Surface(
                 shape = CircleShape,
                 color = if (highlight) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
@@ -938,7 +1009,7 @@ private fun TagCloud(entries: List<CountEntry>) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = prettyTag(entry.label),
+                        text = displayLabel,
                         style = if (highlight) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge,
                         fontWeight = if (highlight) FontWeight.Bold else FontWeight.Medium,
                         color = if (highlight) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
@@ -1104,12 +1175,20 @@ private fun HourChart(hours: List<Int>, lang: AppLanguage) {
 }
 
 @Composable
-private fun InterestBars(interests: List<Pair<String, Float>>) {
+private fun InterestBars(
+    interests: List<Pair<String, Float>>,
+    lang: AppLanguage,
+    translationMode: TagTranslationMode,
+    translationVersion: Int
+) {
     val max = interests.maxOfOrNull { it.second }?.takeIf { it > 0f } ?: 1f
     RankedBars(
         entries = interests.map { (tag, weight) -> CountEntry(tag, Math.round(weight * 100f / max)) },
         accent = MaterialTheme.colorScheme.tertiary,
-        suffix = "%"
+        suffix = "%",
+        lang = lang,
+        translationMode = translationMode,
+        translationVersion = translationVersion
     )
 }
 

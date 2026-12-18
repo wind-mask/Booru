@@ -74,9 +74,12 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -94,6 +97,8 @@ import androidx.compose.ui.text.style.TextAlign
 import com.booru.app.data.Strings
 import com.booru.app.data.TagClassifier
 import com.booru.app.data.TagCategory
+import com.booru.app.data.TagTranslationMode
+import com.booru.app.data.TagTranslationStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -851,9 +856,18 @@ private fun MediaDetailSheetContent(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.20f),
                                     modifier = Modifier.padding(bottom = 12.dp)
                                 )
+                                val translationVersion = TagTranslationStore.version
+                                val translationMode = vm.tagTranslationMode
+                                LaunchedEffect(currentMedia.tagList, translationMode, translationVersion) {
+                                    if (TagTranslationStore.isReady && translationMode.isActiveFor(lang)) {
+                                        TagTranslationStore.preload(currentMedia.tagList)
+                                    }
+                                }
                                 OptInFlowDetailTags(
                                     tags = currentMedia.tagList,
                                     categoryVersion = tagCategoryVersion,
+                                    translationVersion = translationVersion,
+                                    translationMode = translationMode,
                                     blacklistedTags = vm.tagBlacklist,
                                     lang = lang,
                                     onTagClick = { tag ->
@@ -1106,9 +1120,18 @@ private fun MediaDetailSheetContent(
                         animationSpec = Motion.effectsDefault(),
                         label = "tagHeaderColor"
                     )
+                    val translationVersion = TagTranslationStore.version
+                    val actionHeaderTitle = remember(currentActionTag, lang, vm.tagTranslationMode, translationVersion) {
+                        TagTranslationStore.formatDisplayTag(
+                            rawTag = currentActionTag,
+                            displayTag = currentActionTag.replace('_', ' '),
+                            lang = lang,
+                            mode = vm.tagTranslationMode
+                        )
+                    }
                     ExpressiveSheetHeader(
                         icon = if (isBlacklisted) Icons.Rounded.Block else Icons.Rounded.Tag,
-                        title = currentActionTag.replace('_', ' '),
+                        title = actionHeaderTitle,
                         polygon = MaterialShapes.Gem,
                         containerColor = headerColor,
                         contentColor = if (isBlacklisted) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer
@@ -1592,6 +1615,8 @@ private fun OptInFlowDetailTags(
     onTagClick: (String) -> Unit,
     onTagLongClick: (String) -> Unit,
     categoryVersion: Int = 0,
+    translationVersion: Int = 0,
+    translationMode: TagTranslationMode = TagTranslationMode.AUTO,
     blacklistedTags: Collection<String> = emptyList(),
     lang: AppLanguage = AppLanguage.ENGLISH
 ) {
@@ -1662,6 +1687,9 @@ private fun OptInFlowDetailTags(
                             isBlacklisted -> scheme.error
                             else -> scheme.onSurface
                         }
+                        val pair = remember(item.rawTag, item.displayTag, lang, translationMode, translationVersion) {
+                            TagTranslationStore.resolveDisplayPair(item.rawTag, item.displayTag, lang, translationMode)
+                        }
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
@@ -1675,7 +1703,21 @@ private fun OptInFlowDetailTags(
                                 .padding(horizontal = 14.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = item.displayTag,
+                                text = buildAnnotatedString {
+                                    append(pair.first)
+                                    val cn = pair.second
+                                    if (!cn.isNullOrBlank()) {
+                                        append(" ")
+                                        withStyle(
+                                            SpanStyle(
+                                                color = fg.copy(alpha = 0.72f),
+                                                fontWeight = FontWeight.Normal
+                                            )
+                                        ) {
+                                            append("($cn)")
+                                        }
+                                    }
+                                },
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = fg,

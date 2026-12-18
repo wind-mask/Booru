@@ -23,6 +23,8 @@ import com.booru.app.data.CustomBooruSource
 import com.booru.app.data.ImageQuality
 import com.booru.app.data.TagCategory
 import com.booru.app.data.TagClassifier
+import com.booru.app.data.TagTranslationMode
+import com.booru.app.data.TagTranslationStore
 import com.booru.app.data.UpdateChecker
 import com.booru.app.data.db.AppDatabase
 import com.booru.app.data.db.FavoriteEntity
@@ -186,6 +188,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     var favoriteFolders by mutableStateOf<Map<String, String>>(emptyMap()); private set
     var customFolders by mutableStateOf<Set<String>>(emptySet()); private set
     var gridColumnsCount by mutableIntStateOf(0); private set
+    var tagTranslationMode by mutableStateOf(TagTranslationMode.AUTO); private set
 
     private var currentPage = 0
     private var committedPage = 0
@@ -225,6 +228,7 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             themeMode = readPref(prefs.themeMode, themeMode)
             palette = readPref(prefs.palette, palette)
             language = readPref(prefs.language, language)
+            tagTranslationMode = readPref(prefs.tagTranslationMode, TagTranslationMode.AUTO)
             rememberAppearance()
             val persistedIncognito = readPref(prefs.incognitoFlow, false)
             if (!incognitoLoaded) {
@@ -372,6 +376,9 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
                 language = it
                 rememberAppearance()
             }
+        }
+        viewModelScope.launch {
+            prefs.tagTranslationMode.collect { tagTranslationMode = it }
         }
         viewModelScope.launch {
             prefs.safeMode.collect { safeMode = it }
@@ -1440,24 +1447,39 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
     fun fetchTagSuggestions(input: String) {
         suggestionJob?.cancel()
         val token = input.trim().trimStart('-', '~', '+').trimEnd('*').lowercase()
-        if (token.length < 2) {
+        val isCjk = TagTranslationStore.containsCjk(token)
+        if (!isCjk && token.length < 2) {
             tagSuggestions = emptyList()
             suggestionsLoading = false
             return
         }
-        val cacheKey = "$source|$token"
-        suggestionCache[cacheKey]?.let {
-            tagSuggestions = it
+        val cacheKey = if (isCjk) "cjk|${TagTranslationStore.version}|$token" else "$source|$token"
+        suggestionCache[cacheKey]?.let { cached ->
+            tagSuggestions = cached
             suggestionsLoading = false
+            if (!isCjk && TagTranslationStore.isReady && tagTranslationMode.isActiveFor(language)) {
+                viewModelScope.launch {
+                    TagTranslationStore.preload(cached.map { it.value })
+                }
+            }
             return
         }
         val lookupSource = source
         val lookupCustom = customSources
         suggestionJob = viewModelScope.launch {
-            delay(SUGGESTION_DEBOUNCE_MS)
+            delay(if (isCjk) 120L else SUGGESTION_DEBOUNCE_MS)
             suggestionsLoading = true
             try {
-                val suggestions = repo.getTagSuggestions(lookupSource, token, lookupCustom)
+                val suggestions = if (isCjk && TagTranslationStore.isReady) {
+                    TagTranslationStore.searchByChinese(token, limit = 15)
+                } else if (isCjk) {
+                    emptyList()
+                } else {
+                    repo.getTagSuggestions(lookupSource, token, lookupCustom)
+                }
+                if (!isCjk && suggestions.isNotEmpty() && TagTranslationStore.isReady && tagTranslationMode.isActiveFor(language)) {
+                    TagTranslationStore.preload(suggestions.map { it.value })
+                }
                 if (suggestions.isNotEmpty()) suggestionCache[cacheKey] = suggestions
                 tagSuggestions = suggestions
             } catch (c: CancellationException) {
@@ -1642,6 +1664,27 @@ class GalleryViewModel(application: Application) : AndroidViewModel(application)
             prefs.setLanguage(lang)
             language = lang
             rememberAppearance()
+        }
+    }
+
+    fun updateTagTranslationMode(mode: TagTranslationMode) {
+        viewModelScope.launch {
+            prefs.setTagTranslationMode(mode)
+            tagTranslationMode = mode
+        }
+    }
+
+    fun downloadTagTranslations(onResult: (Result<Int>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = TagTranslationStore.downloadOrUpdate()
+            onResult(result)
+        }
+    }
+
+    fun deleteTagTranslations(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            TagTranslationStore.deleteDictionary()
+            onDone()
         }
     }
 

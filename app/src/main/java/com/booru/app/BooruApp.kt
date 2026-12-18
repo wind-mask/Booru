@@ -41,9 +41,11 @@ class BooruApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         com.booru.app.data.TagCategoryCache.init(this)
+        com.booru.app.data.TagTranslationStore.init(this)
         com.booru.app.data.OfflineStore.init(this)
         CoroutineScope(Dispatchers.IO).launch { com.booru.app.data.OfflineStore.load() }
         CoroutineScope(Dispatchers.IO).launch { com.booru.app.data.TagCategoryCache.ensureLoaded() }
+        CoroutineScope(Dispatchers.IO).launch { com.booru.app.data.TagTranslationStore.ensureLoaded() }
         val clearOnLaunch = BooruCacheManager.isClearOnLaunchEnabled(this)
         val trash = if (clearOnLaunch) {
             BooruCacheManager.moveBrowsingCacheToTrash(this)

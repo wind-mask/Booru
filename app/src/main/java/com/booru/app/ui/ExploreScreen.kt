@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.booru.app.data.TagCategory
 import com.booru.app.data.TagClassifier
+import com.booru.app.data.TagTranslationStore
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -1041,6 +1042,12 @@ fun ExploreScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
                         if (vm.tagSuggestions.isNotEmpty()) {
+                            val translationVersion = TagTranslationStore.version
+                            LaunchedEffect(vm.tagSuggestions, vm.tagTranslationMode, lang, translationVersion) {
+                                if (TagTranslationStore.isReady && vm.tagTranslationMode.isActiveFor(lang)) {
+                                    TagTranslationStore.preload(vm.tagSuggestions.map { it.value })
+                                }
+                            }
                             SearchSectionHeader(
                                 icon = Icons.Rounded.AutoAwesome,
                                 title = Strings.tagSuggestions(lang)
@@ -1051,6 +1058,13 @@ fun ExploreScreen(
                                 val category = classified.category
                                 val catRoles = category.roles()
                                 val catColor = catRoles.accent
+                                val cnTranslation = remember(suggestion.value, lang, vm.tagTranslationMode, translationVersion) {
+                                    if (vm.tagTranslationMode.isActiveFor(lang) && TagTranslationStore.isReady) {
+                                        TagTranslationStore.getCachedTranslation(suggestion.value)
+                                    } else null
+                                }
+                                val baseSupporting = if (suggestion.count > 0) "${category.localizedName(lang)} · ${formatCompactCount(suggestion.count)}" else category.localizedName(lang)
+                                val supportingText = if (!cnTranslation.isNullOrBlank()) "$cnTranslation · $baseSupporting" else baseSupporting
                                 SearchListItem(
                                     shape = segmentedListShape(index, suggestionCount),
                                     onClick = { applySuggestion(suggestion.value, submit = false) },
@@ -1059,7 +1073,7 @@ fun ExploreScreen(
                                     iconTint = catRoles.onContainer,
                                     title = suggestion.value,
                                     titleColor = catColor,
-                                    supporting = if (suggestion.count > 0) "${category.localizedName(lang)} · ${formatCompactCount(suggestion.count)}" else category.localizedName(lang)
+                                    supporting = supportingText
                                 ) {
                                     IconButton(
                                         onClick = { applySuggestion(suggestion.value, submit = true) },

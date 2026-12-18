@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.input.ImeAction
 import kotlinx.coroutines.delay
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -65,7 +66,13 @@ import com.booru.app.data.BooruEngine
 import com.booru.app.data.sanitizeBooruBaseUrl
 import com.booru.app.R
 import com.booru.app.data.AppLanguage
+import com.booru.app.data.BooruCacheManager
 import com.booru.app.data.Strings
+import com.booru.app.data.TagTranslationMode
+import com.booru.app.data.TagTranslationStore
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.launch
 
 enum class SettingsCategory { APPEARANCE, SOURCES, CONTENT, SYSTEM }
@@ -98,6 +105,7 @@ fun SettingsScreen(
     var customUserId by remember { mutableStateOf("") }
     var newBlacklistTag by remember { mutableStateOf("") }
     var showLanguageBottomSheet by remember { mutableStateOf(false) }
+    var showTagTranslationSheet by remember { mutableStateOf(false) }
     var showStatsScreen by rememberSaveable { mutableStateOf(false) }
     var showOfflineSheet by rememberSaveable { mutableStateOf(false) }
     var showFeedSourcesSheet by remember { mutableStateOf(false) }
@@ -508,11 +516,22 @@ fun SettingsScreen(
             }
         }
 
-        val filteredBlacklist = remember(vm.tagBlacklist, blacklistFilterQuery) {
+        val translationVersion = TagTranslationStore.version
+        val translationMode = vm.tagTranslationMode
+        LaunchedEffect(vm.tagBlacklist, translationMode, translationVersion) {
+            if (TagTranslationStore.isReady && translationMode.isActiveFor(lang)) {
+                TagTranslationStore.preload(vm.tagBlacklist)
+            }
+        }
+        val filteredBlacklist = remember(vm.tagBlacklist, blacklistFilterQuery, translationVersion) {
             if (blacklistFilterQuery.isBlank()) {
                 vm.tagBlacklist.toList().sorted()
             } else {
-                vm.tagBlacklist.filter { it.contains(blacklistFilterQuery.trim(), ignoreCase = true) }.sorted()
+                val queryTrimmed = blacklistFilterQuery.trim()
+                vm.tagBlacklist.filter { tag ->
+                    tag.contains(queryTrimmed, ignoreCase = true) ||
+                        (TagTranslationStore.getCachedTranslation(tag)?.contains(queryTrimmed, ignoreCase = true) == true)
+                }.sorted()
             }
         }
 
@@ -791,9 +810,12 @@ fun SettingsScreen(
                                         ) {
                                             filteredBlacklist.forEach { tag ->
                                                 key(tag) {
+                                                    val displayLabel = remember(tag, lang, translationMode, translationVersion) {
+                                                        TagTranslationStore.formatDisplayTag(tag, tag, lang, translationMode)
+                                                    }
                                                     BlacklistTagChip(
                                                         lang = lang,
-                                                        tag = tag,
+                                                        tag = displayLabel,
                                                         animateEnter = tag !in initialBlacklistTags,
                                                         onRemove = { vm.removeBlacklistedTag(tag) }
                                                     )
@@ -923,7 +945,8 @@ fun SettingsScreen(
             allowTagLookup = !vm.isIncognito,
             interests = statsInterests,
             onClearHistory = vm::clearUsageHistory,
-            onDismiss = { showStatsScreen = false }
+            onDismiss = { showStatsScreen = false },
+            translationMode = vm.tagTranslationMode
         )
     }
 
@@ -932,6 +955,29 @@ fun SettingsScreen(
             currentLanguage = vm.language,
             onLanguageSelected = { vm.updateLanguage(it) },
             onDismiss = { showLanguageBottomSheet = false }
+        )
+    }
+
+    if (showTagTranslationSheet) {
+        TagTranslationBottomSheet(
+            lang = lang,
+            currentMode = vm.tagTranslationMode,
+            onModeSelected = { vm.updateTagTranslationMode(it) },
+            onDownloadOrUpdate = {
+                vm.downloadTagTranslations { result ->
+                    result.onSuccess { count ->
+                        showMessage(Strings.tagDictDownloadSuccess(count, lang))
+                    }.onFailure {
+                        showMessage(Strings.tagDictDownloadFailed(lang))
+                    }
+                }
+            },
+            onDelete = {
+                vm.deleteTagTranslations {
+                    showMessage(Strings.tagDictDeleted(lang))
+                }
+            },
+            onDismiss = { showTagTranslationSheet = false }
         )
     }
 
@@ -1089,6 +1135,39 @@ fun SettingsScreen(
                                 subtitle = "${lang.displayName} (${lang.englishName})",
                                 icon = Icons.Rounded.Translate,
                                 onClick = { showLanguageBottomSheet = true }
+                            )
+
+                            SettingsDivider()
+
+                            val dictVersion = TagTranslationStore.version
+                            val translationSubtitle = remember(
+                                lang,
+                                vm.tagTranslationMode,
+                                TagTranslationStore.isReady,
+                                TagTranslationStore.entryCount,
+                                TagTranslationStore.isDownloading,
+                                TagTranslationStore.downloadProgress,
+                                dictVersion
+                            ) {
+                                when {
+                                    TagTranslationStore.isDownloading -> {
+                                        val p = TagTranslationStore.downloadProgress
+                                        if (p >= 0f) "${Strings.tagDictDownloading(lang)} ${(p * 100).toInt()}%"
+                                        else Strings.tagDictDownloading(lang)
+                                    }
+                                    TagTranslationStore.isReady -> {
+                                        "${Strings.tagTranslationModeLabel(vm.tagTranslationMode, lang)} · ${TagTranslationStore.entryCount}"
+                                    }
+                                    else -> {
+                                        "${Strings.tagTranslationModeLabel(vm.tagTranslationMode, lang)} · ${Strings.tagDictNotDownloaded(lang)}"
+                                    }
+                                }
+                            }
+                            SettingRowItem(
+                                title = Strings.tagTranslationTitle(lang),
+                                subtitle = translationSubtitle,
+                                icon = Icons.AutoMirrored.Rounded.MenuBook,
+                                onClick = { showTagTranslationSheet = true }
                             )
                         }
                     }
@@ -1857,6 +1936,235 @@ fun <T> MD3SegmentedChoiceRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TagTranslationBottomSheet(
+    lang: AppLanguage,
+    currentMode: TagTranslationMode,
+    onModeSelected: (TagTranslationMode) -> Unit,
+    onDownloadOrUpdate: () -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberExpandedSheetState()
+    val context = LocalContext.current
+    val dictVersion = TagTranslationStore.version
+    val isReady = TagTranslationStore.isReady
+    val isDownloading = TagTranslationStore.isDownloading
+    val progress = TagTranslationStore.downloadProgress
+    val entryCount = TagTranslationStore.entryCount
+    val sizeBytes = TagTranslationStore.fileSizeBytes
+    val updatedAt = TagTranslationStore.updatedAtMillis
+    val lastError = TagTranslationStore.lastError
+
+    val updatedText = remember(updatedAt, lang, dictVersion) {
+        if (updatedAt <= 0L) null
+        else DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, Locale.forLanguageTag(lang.code))
+            .format(Date(updatedAt))
+    }
+
+    SheetMotion {
+        ModalBottomSheet(
+            onDismissRequest = onDismiss,
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            shape = ShapeTokens.ExtraLargeTop
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ExpressiveSheetHeader(
+                    icon = Icons.AutoMirrored.Rounded.MenuBook,
+                    title = Strings.tagTranslationTitle(lang),
+                    subtitle = Strings.tagTranslationSubtitle(lang),
+                    polygon = MaterialShapes.SoftBurst,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+
+                val modes = TagTranslationMode.entries
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    modes.forEachIndexed { index, mode ->
+                        val selected = mode == currentMode
+                        Surface(
+                            onClick = { onModeSelected(mode) },
+                            shape = segmentedListShape(index, modes.size),
+                            color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(
+                                    selected = selected,
+                                    onClick = null
+                                )
+                                Spacer(Modifier.width(12.dp))
+                                Text(
+                                    text = Strings.tagTranslationModeLabel(mode, lang),
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = ShapeTokens.LargeIncreased,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isReady) Icons.Rounded.CheckCircle else Icons.Rounded.CloudDownload,
+                                contentDescription = null,
+                                tint = if (isReady) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = when {
+                                    isDownloading -> {
+                                        if (progress >= 0f) "${Strings.tagDictDownloading(lang)} ${(progress * 100).toInt()}%"
+                                        else Strings.tagDictDownloading(lang)
+                                    }
+                                    isReady -> Strings.tagDictDownloadSuccess(entryCount, lang)
+                                    else -> Strings.tagDictNotDownloaded(lang)
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        if (isReady) {
+                            val sizeLabel = remember(sizeBytes) { BooruCacheManager.formatBytes(sizeBytes) }
+                            val metaText = if (updatedText != null) "$sizeLabel · $updatedText" else sizeLabel
+                            Text(
+                                text = metaText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        if (isDownloading) {
+                            if (progress >= 0f) {
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+
+                        if (!lastError.isNullOrBlank() && !isDownloading) {
+                            Text(
+                                text = lastError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = onDownloadOrUpdate,
+                                enabled = !isDownloading,
+                                shapes = ButtonDefaults.shapes(shape = CircleShape, pressedShape = ButtonDefaults.pressedShape),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isReady) Icons.Rounded.Refresh else Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isReady) Strings.tagDictUpdateAction(lang) else Strings.tagDictDownloadAction(lang),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            if (isReady && !isDownloading) {
+                                AnimatedConfirmDeleteButton(
+                                    onConfirmed = onDelete,
+                                    lang = lang,
+                                    initialIcon = Icons.Rounded.DeleteOutline,
+                                    confirmText = Strings.confirmDeleteAction(lang),
+                                    height = 48.dp,
+                                    contentPadding = 14.dp,
+                                    idleContainerColor = MaterialTheme.colorScheme.errorContainer,
+                                    idleContentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                    shape = CircleShape
+                                )
+                            }
+                        }
+
+                        Surface(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, Uri.parse(TagTranslationStore.UPSTREAM_REPO_URL))
+                                    )
+                                }
+                            },
+                            shape = ShapeTokens.Medium,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "ffdkj/ffdkj-Danbooru_Tag-Chinese-English-Translation-Table",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

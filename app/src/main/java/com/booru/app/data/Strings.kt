@@ -1543,4 +1543,111 @@ object Strings {
         AppLanguage.ARABIC -> "أدخل عنوان HTTPS صالحًا"
         else -> "Enter a valid HTTPS address"
     }
+
+    fun tagTranslationTitle(lang: AppLanguage) = tr(
+        lang,
+        "Tag translations",
+        "Перевод тегов",
+        "タグ翻訳",
+        "标签翻译对照",
+        "태그 번역",
+        "ترجمة الوسوم"
+    )
+
+    fun tagTranslationSubtitle(lang: AppLanguage) = tr(
+        lang,
+        "Chinese-English Danbooru dictionary",
+        "Англо-китайский словарь тегов Danbooru",
+        "Danbooru タグ英中対訳辞書",
+        "Danbooru 标签中英文对照词库",
+        "Danbooru 태그 영중 대조 사전",
+        "قاموس وسوم Danbooru الإنجليزي-الصيني"
+    )
+
+    fun tagTranslationModeLabel(mode: TagTranslationMode, lang: AppLanguage): String = when (mode) {
+        TagTranslationMode.AUTO -> tr(lang, "Auto (Chinese UI)", "Авто (для китайского)", "自動（中国語UI時）", "自动（中文界面启用双语）", "자동 (중국어 UI)", "تلقائي (واجهة صينية)")
+        TagTranslationMode.BILINGUAL -> tr(lang, "Bilingual: english (中文)", "Двуязычно: english (中文)", "併記: english (中文)", "双语对照：english (中文)", "이중 언어: english (中文)", "ثنائي اللغة: english (中文)")
+        TagTranslationMode.TRANSLATED_ONLY -> tr(lang, "Chinese only", "Только китайский", "中国語のみ", "仅显示中文", "중국어만", "الصينية فقط")
+        TagTranslationMode.OFF -> tr(lang, "Off", "Выкл", "オフ", "关闭", "끄기", "إيقاف")
+    }
+
+    fun tagDictNotDownloaded(lang: AppLanguage) = tr(
+        lang,
+        "Dictionary not downloaded",
+        "Словарь не загружен",
+        "辞書未ダウンロード",
+        "词库尚未下载",
+        "사전 미다운로드",
+        "القاموس غير مُنزَّل"
+    )
+
+    fun tagDictDownloadAction(lang: AppLanguage) = tr(
+        lang,
+        "Download dictionary",
+        "Скачать словарь",
+        "辞書をダウンロード",
+        "下载词库",
+        "사전 다운로드",
+        "تنزيل القاموس"
+    )
+
+    fun tagDictUpdateAction(lang: AppLanguage) = tr(
+        lang,
+        "Update dictionary",
+        "Обновить словарь",
+        "辞書を更新",
+        "更新词库",
+        "사전 업데이트",
+        "تحديث القاموس"
+    )
+
+    fun tagDictDeleteAction(lang: AppLanguage) = tr(
+        lang,
+        "Delete local dictionary",
+        "Удалить словарь",
+        "辞書を削除",
+        "删除本地词库",
+        "로컬 사전 삭제",
+        "حذف القاموس المحلي"
+    )
+
+    fun tagDictDownloading(lang: AppLanguage) = tr(
+        lang,
+        "Downloading dictionary...",
+        "Загрузка словаря...",
+        "辞書をダウンロード中...",
+        "正在下载词库...",
+        "사전 다운로드 중...",
+        "جارٍ تنزيل القاموس..."
+    )
+
+    fun tagDictDownloadSuccess(count: Int, lang: AppLanguage) = tr(
+        lang,
+        "Dictionary ready ($count tags)",
+        "Словарь готов ($count тегов)",
+        "辞書の準備完了（$count 件）",
+        "词库已就绪（共 $count 条标签）",
+        "사전 준비 완료 (${count}개 태그)",
+        "القاموس جاهز ($count وسم)"
+    )
+
+    fun tagDictDownloadFailed(lang: AppLanguage) = tr(
+        lang,
+        "Failed to download dictionary",
+        "Не удалось скачать словарь",
+        "辞書のダウンロードに失敗しました",
+        "词库下载失败，请检查网络后重试",
+        "사전 다운로드에 실패했습니다",
+        "فشل تنزيل القاموس"
+    )
+
+    fun tagDictDeleted(lang: AppLanguage) = tr(
+        lang,
+        "Dictionary deleted",
+        "Словарь удалён",
+        "辞書を削除しました",
+        "已删除本地词库",
+        "로컬 사전이 삭제되었습니다",
+        "تم حذف القاموس"
+    )
 }
